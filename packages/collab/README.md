@@ -1,6 +1,6 @@
 # @between-pages/collab
 
-The pure collaboration model both apps share: the `Y.Text('body')` document, the server-side check of every edit, the clean baseline a new generation starts from, the batch digest and author derivation ([diary collaboration kernel](../../docs/adr/2026-10-26-diary-collaboration-kernel.md) D3, D4, D9, D11). Pure functions over Yjs values: no I/O, sessions, PG, HTTP or UI, so the API and the web app run the same rules.
+The pure collaboration model both apps share: the `Y.Text('body')` document, the server-side check of every edit, the clean baseline a new generation starts from, the batch digest, author derivation ([diary collaboration kernel](../../docs/adr/2026-10-26-diary-collaboration-kernel.md) D3, D4, D9, D11) and the grouping and numbering of writing rounds ([text-round-numbers](../../docs/adr/2026-12-01-text-round-numbers.md) D1, D3). Pure functions over Yjs values: no I/O, sessions, PG, HTTP or UI, so the API and the web app run the same rules.
 
 ## Public surface
 
@@ -17,6 +17,9 @@ Everything is exported from the package root (`src/index.ts`). Each sub-module o
 | `digest` | `sha256(bytes)` | SHA-256 via Web Crypto, available in Node and browsers alike. |
 | `authorship` | `authorRuns(doc, bindings)`, `AuthorRun` | Visible text in document order as `{ author, client, clock, text }` runs, each one clientID with consecutive clocks. Throws if a visible clientID has no binding. |
 | `authorship` | `insertedRanges(stateVector, updates)`, `CharacterRange` | For each update of an accepted batch, in order, the characters it newly inserts as `{ client, clock, length }` runs (clocks count UTF-16 code units, as Yjs does). `stateVector` is the document's before the batch. Re-sent items and deletion placeholders yield nothing. The API stores one row per run with the operation's ID, which gives every character its written time (kernel D15). |
+| `rounds` | `ROUND_GAP`, `groupRounds(times)` | 30 minutes. Each write's round key, by index, from the server's receipt times in milliseconds (any order): a pause longer than `ROUND_GAP` since the previous write in time order starts the next key; keys start at 0 and grow with time, whoever wrote (D1). |
+| `rounds` | `numberRounds(runs)`, `RoundRun`, `NumberedRun` | Visible text in document order as `{ author, text, key }` (`key` null when unknown) → per run `{ round, mark }`: the displayed round from 1 or `null`, and the UTF-16 offset in its text after which its passage's number goes, or `null` (D3). Small edits (whitespace only, unknown key, or under 3 code points besides whitespace with only the same author's fragments beside them; the text's start and end count as no neighbour) take no number; rounds are numbered in key order without gaps; fewer than two numbered rounds number nothing. |
+| `rounds` | `roundMarks(runs)` | Where each passage's number goes for runs already numbered: unnumbered runs are skipped, neighbouring numbered runs of one author and round form one passage, its number goes after its last non-whitespace character. `numberRounds` uses it; the history view uses it on the server's numbered runs. |
 
 ## Invariants
 
@@ -27,7 +30,8 @@ Everything is exported from the package root (`src/index.ts`). Each sub-module o
 - A baseline keeps every visible character's ID and author (invariant 18; multi-client property test over several generations).
 - Algorithm 1's digest bytes never change; a new layout is a new `DigestAlgorithm` (golden-value test).
 - No I/O, clock or environment access; the only randomness is the clientID Yjs gives each new document.
-- Sub-modules import only `doc` and `yjs`, never each other; `doc` imports no sub-module (`verify-dependency-direction`).
+- Round numbers depend only on the runs' authors, texts and keys, so the API and the web app number one version the same way (text-round-numbers invariant 1); groups use only the given times, never a clock (invariant 3). Rounds start from 1 without gaps, and one numbered round shows none (invariant 5); small edits take no number (invariant 6). Tested in `rounds.test.ts`.
+- Sub-modules import only `doc` and `yjs`, never each other; `doc` imports no sub-module; `rounds` imports nothing (`verify-dependency-direction`).
 
 ## Allowed dependencies
 

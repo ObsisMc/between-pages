@@ -9,3 +9,11 @@ export {
   type DigestAlgorithm,
 } from './digest.ts';
 export { authorRuns, insertedRanges, type AuthorRun, type CharacterRange } from './authorship.ts';
+export {
+  ROUND_GAP,
+  groupRounds,
+  numberRounds,
+  roundMarks,
+  type NumberedRun,
+  type RoundRun,
+} from './rounds.ts';
