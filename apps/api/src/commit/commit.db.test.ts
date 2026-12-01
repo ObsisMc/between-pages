@@ -161,6 +161,7 @@ describe.runIf(testDatabaseUrl)('commit chain', () => {
       receipt: first.ok && first.receipt,
       replayed: true,
       event: null,
+      rounds: null,
     });
     expect(await countRows('diary_commits', diary.diaryId)).toBe(1);
     expect(await countRows('backup_outbox', diary.diaryId)).toBe(1);

@@ -82,6 +82,20 @@ export type CommitPoint = {
   committedAt: Date;
 };
 
+/** One stored character range and the operation that inserted it (text-round-numbers D2). */
+export type RoundSource = {
+  clientId: number;
+  from: number;
+  to: number;
+  /** The operation's identity in this diary: its author and operation ID. */
+  operation: string;
+  version: number;
+  /** Server receipt time in milliseconds; device clocks never group rounds (D1). */
+  receivedAt: number;
+  /** Committed in a share epoch: its partner could read it then (D2 category 2). */
+  shared: boolean;
+};
+
 export type NewCommit = {
   batchId: string;
   authorId: string;
@@ -471,6 +485,55 @@ export class DiaryQueries {
         ),
       )
       .where(and(eq(diaryCharacterRanges.diaryId, diaryId), gt(diaryOperations.version, version)));
+  }
+
+  /**
+   * Every character range of the diary with the operation that inserted it: its author,
+   * version, server receipt time and whether it committed in a share (text-round-numbers
+   * D2). Rounds are grouped from these; deleted characters keep their rows.
+   */
+  async roundSources(diaryId: string): Promise<RoundSource[]> {
+    const rows = await this.tx
+      .select({
+        clientId: diaryCharacterRanges.clientId,
+        from: diaryCharacterRanges.clockStart,
+        to: diaryCharacterRanges.clockEnd,
+        authorId: diaryOperations.authorId,
+        operationId: diaryOperations.operationId,
+        version: diaryOperations.version,
+        receivedAt: diaryOperations.receivedAt,
+        epochId: diaryCommits.epochId,
+      })
+      .from(diaryCharacterRanges)
+      .innerJoin(
+        diaryClientBindings,
+        and(
+          eq(diaryClientBindings.diaryId, diaryCharacterRanges.diaryId),
+          eq(diaryClientBindings.clientId, diaryCharacterRanges.clientId),
+        ),
+      )
+      .innerJoin(
+        diaryOperations,
+        and(
+          eq(diaryOperations.diaryId, diaryCharacterRanges.diaryId),
+          eq(diaryOperations.authorId, diaryClientBindings.userId),
+          eq(diaryOperations.operationId, diaryCharacterRanges.operationId),
+        ),
+      )
+      .innerJoin(
+        diaryCommits,
+        and(
+          eq(diaryCommits.diaryId, diaryOperations.diaryId),
+          eq(diaryCommits.version, diaryOperations.version),
+        ),
+      )
+      .where(eq(diaryCharacterRanges.diaryId, diaryId));
+    return rows.map(({ authorId, operationId, receivedAt, epochId, ...row }) => ({
+      ...row,
+      operation: `${authorId} ${operationId}`,
+      receivedAt: receivedAt.getTime(),
+      shared: epochId !== null,
+    }));
   }
 
   /**

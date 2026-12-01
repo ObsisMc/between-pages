@@ -594,6 +594,37 @@
           "userId"
         ]
       },
+      "RoundRangeInput": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "clock": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "length": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "key": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "client",
+          "clock",
+          "length",
+          "key"
+        ]
+      },
       "DiaryStateInput": {
         "type": "object",
         "properties": {
@@ -632,6 +663,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ClientBindingInput"
+            }
+          },
+          "rounds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoundRangeInput"
             }
           }
         },
@@ -881,6 +918,18 @@
                 },
                 "text": {
                   "type": "string"
+                },
+                "round": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -946,6 +995,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ClientBindingInput"
+            }
+          },
+          "rounds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoundRangeInput"
             }
           }
         },
@@ -4844,6 +4899,38 @@
         ],
         "additionalProperties": false
       },
+      "RoundRange": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "clock": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "length": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "key": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "client",
+          "clock",
+          "length",
+          "key"
+        ],
+        "additionalProperties": false
+      },
       "DiaryState": {
         "type": "object",
         "properties": {
@@ -4882,6 +4969,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ClientBinding"
+            }
+          },
+          "rounds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoundRange"
             }
           }
         },
@@ -5140,6 +5233,18 @@
                 },
                 "text": {
                   "type": "string"
+                },
+                "round": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -5207,6 +5312,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ClientBinding"
+            }
+          },
+          "rounds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoundRange"
             }
           }
         },

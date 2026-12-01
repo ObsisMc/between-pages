@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ClientMessage, ReceiptQuery, ServerMessage } from './index.ts';
+import {
+  ClientMessage,
+  CommitMessage,
+  DiaryState,
+  HistoryVersion,
+  ReceiptQuery,
+  ServerMessage,
+} from './index.ts';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -50,6 +57,54 @@ describe('server messages', () => {
       code: 'INTERNAL',
       message: 'x',
     });
+  });
+});
+
+describe('round fields', () => {
+  const commit = {
+    v: 1,
+    type: 'commit',
+    diaryId: uuid(1),
+    generationId: uuid(3),
+    seq: 2,
+    publicId: uuid(5),
+    delta: 'AAE=',
+    bindings: [],
+  };
+  const range = { client: 7, clock: 0, length: 3, key: 1 };
+
+  it('[adr:text-round-numbers#11] are optional, so messages and responses without them still parse', () => {
+    expect(ServerMessage.parse(commit)).toEqual(commit);
+    const synced = { ...commit, type: 'synced', seq: 0, commits: [] };
+    expect(ServerMessage.parse(synced)).not.toHaveProperty('rounds');
+    const diary = {
+      diaryId: uuid(1),
+      diaryDate: '2026-10-20',
+      ownerId: uuid(6),
+      generationId: uuid(3),
+      seq: 0,
+      state: 'AAA=',
+      bindings: [],
+    };
+    expect(DiaryState.parse(diary)).toEqual(diary);
+    const version = {
+      publicId: uuid(5),
+      committedAt: '2026-10-20T01:00:00Z',
+      runs: [{ author: uuid(6), text: '字' }],
+    };
+    expect(HistoryVersion.parse(version)).toEqual(version);
+  });
+
+  it('[adr:text-round-numbers#11] are dropped by a client that predates them, like any added field', () => {
+    const older = CommitMessage.omit({ roundKey: true, rounds: true });
+    expect(older.parse({ ...commit, roundKey: 1, rounds: [range] })).toEqual(commit);
+  });
+
+  it('carry integer keys only, never a time', () => {
+    expect(() => ServerMessage.parse({ ...commit, roundKey: 1, rounds: [range] })).not.toThrow();
+    expect(() =>
+      ServerMessage.parse({ ...commit, rounds: [{ ...range, key: '2026-10-20T01:00:00Z' }] }),
+    ).toThrow();
   });
 });
 
