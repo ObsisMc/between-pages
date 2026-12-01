@@ -4,7 +4,7 @@
 - 日期：2026-11-17
 - 决策者：Ray
 - 范围：领域
-- 关联：依赖 unread-and-day-page；依赖 server-backup-and-google-docs；依赖 space-records；依赖 two-clocks；依赖 anniversaries；依赖 partner-local-dates；依赖 shared-pages；依赖 production-deployment；取代 authentication-and-sessions 的不变量 7 与 D7 的来源检查中退订接口的部分
+- 关联：依赖 unread-and-day-page；依赖 server-backup-and-google-docs；依赖 space-records；依赖 two-clocks；依赖 anniversaries；依赖 partner-local-dates；依赖 shared-pages；依赖 production-deployment；取代 authentication-and-sessions 的不变量 7 与 D7 的来源检查中退订接口的部分；D5 预览、D8 固定说明与不变量 3被 email-preview-passages 取代
 
 绑定中的两个人不打开应用也能知道对方写了新东西。后台进程（worker）每 5 分钟检查一次每个人，三种情况发信：
 
