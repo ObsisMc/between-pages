@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { datesText, previewOf, renderMail, type Mail } from './render.ts';
+import { datesText, renderMail, type Mail, type Passage } from './render.ts';
 
 // The three reminder mails (email-reminders D5–D8), rendered by React Email.
 
@@ -10,7 +10,8 @@ const newContent = (over: Partial<Extract<Mail, { category: 'new_content' }>> = 
   diaryDates: ['2026-11-17'],
   sharedPages: false,
   wishes: false,
-  preview: { date: '2026-11-17', text: '今天' },
+  passages: [{ date: '2026-11-17', whose: null, passages: [[{ text: '今天', fresh: true }]] }],
+  more: false,
   thisYear: 2026,
   ...over,
 });
@@ -18,7 +19,21 @@ const newContent = (over: Partial<Extract<Mail, { category: 'new_content' }>> = 
 describe('reminder mails', () => {
   it('escapes names and previews in HTML and keeps them as text', async () => {
     const mail = await renderMail(
-      newContent({ partnerName: '<b>A&B</b>', preview: { date: '2026-11-17', text: '<script>&' } }),
+      newContent({
+        partnerName: '<b>A&B</b>',
+        passages: [
+          {
+            date: '2026-11-17',
+            whose: null,
+            passages: [
+              [
+                { text: '<i>&', fresh: false },
+                { text: '<script>&', fresh: true },
+              ],
+            ],
+          },
+        ],
+      }),
       envelope,
     );
     expect(mail.subject).toBe('<b>A&B</b>写了新内容');
@@ -26,7 +41,8 @@ describe('reminder mails', () => {
     expect(mail.html).not.toContain('<script>');
     expect(mail.html).toContain('&lt;b&gt;A&amp;B&lt;/b&gt;');
     expect(mail.html).toContain('&lt;script&gt;&amp;');
-    expect(mail.text).toContain('「<script>&」');
+    expect(mail.html).not.toContain('<i>');
+    expect(mail.text).toContain('「〔<i>&〕<script>&」');
   });
 
   it('carries both unsubscribe headers and both footer links in the plain text', async () => {
@@ -47,10 +63,10 @@ describe('reminder mails', () => {
     expect(await button({ diaryDates: ['2026-11-16', '2026-11-17'] })).toBe(
       'https://site.test/days',
     );
-    expect(await button({ diaryDates: [], preview: null, sharedPages: true })).toBe(
+    expect(await button({ diaryDates: [], passages: [], sharedPages: true })).toBe(
       'https://site.test/shared-pages',
     );
-    expect(await button({ diaryDates: [], preview: null, wishes: true })).toBe(
+    expect(await button({ diaryDates: [], passages: [], wishes: true })).toBe(
       'https://site.test/wishes',
     );
     expect(await button({ wishes: true })).toBe('https://site.test/');
@@ -58,30 +74,45 @@ describe('reminder mails', () => {
 
   it('names what changed without titles, and only the diary has a preview', async () => {
     const pages = await renderMail(
-      newContent({ diaryDates: [], preview: null, sharedPages: true }),
+      newContent({ diaryDates: [], passages: [], sharedPages: true }),
       envelope,
     );
     expect(pages.subject).toBe('小红更新了共享页面');
     expect(pages.text).toContain('· 共享页面有更新');
     expect(pages.text).not.toContain('的日记里');
     const both = await renderMail(
-      newContent({ diaryDates: [], preview: null, sharedPages: true, wishes: true }),
+      newContent({ diaryDates: [], passages: [], sharedPages: true, wishes: true }),
       envelope,
     );
     expect(both.subject).toBe('小红写了新内容');
   });
 
-  it('cuts a preview at 50 grapheme clusters, folding whitespace, without breaking an emoji', () => {
-    const family = '👨‍👩‍👧';
-    const raw = `  第一行\n\n第二行 ${family.repeat(60)}`;
-    const { shown, units } = previewOf(raw);
-    expect(shown.startsWith('第一行 第二行 ')).toBe(true);
-    expect(shown.endsWith(`${family}……`)).toBe(true);
-    expect([
-      ...new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(shown.slice(0, -2)),
-    ]).toHaveLength(50);
-    expect(raw.slice(0, units).endsWith(family)).toBe(true);
-    expect(previewOf('短')).toEqual({ shown: '短', units: 1 });
+  it('[adr:email-preview-passages#4] draws context grey in HTML and in 〔〕 as plain text, keeping line breaks', async () => {
+    const passage: Passage = [
+      { text: '……我们下周去看海吧。', fresh: false },
+      { text: '好啊\n票也看好了', fresh: true },
+    ];
+    const mail = await renderMail(
+      newContent({
+        diaryDates: ['2026-11-23', '2026-11-24'],
+        passages: [
+          { date: '2026-11-24', whose: 'partner', passages: [[{ text: '晚饭', fresh: true }]] },
+          { date: '2026-11-24', whose: 'mine', passages: [[{ text: '雨停了', fresh: true }]] },
+          { date: '2026-11-23', whose: null, passages: [passage] },
+        ],
+        more: true,
+      }),
+      envelope,
+    );
+    expect(mail.html).toMatch(/<span style="color:#9a8f84">……我们下周去看海吧。<\/span>/);
+    expect(mail.html).toMatch(/<span>好啊<br\/?>票也看好了<\/span>/);
+    expect(mail.text).toContain('「〔……我们下周去看海吧。〕好啊\n票也看好了」');
+    const order = ['11 月 24 日小红的日记里：', '11 月 24 日你的日记里：', '11 月 23 日的日记里：'];
+    const at = order.map((heading) => mail.text.indexOf(heading));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(at).toEqual(at.toSorted((x, y) => x - y));
+    expect(mail.text.indexOf('还有更多，去应用里看')).toBeGreaterThan(at[2]!);
+    expect((await renderMail(newContent(), envelope)).text).not.toContain('还有更多');
   });
 
   it('writes dates oldest first, the month or year only when it changes', () => {

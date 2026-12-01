@@ -1,9 +1,10 @@
 import type { ResponseOf } from '@between-pages/contracts';
-import { previewOf, type BackupMail, type Mail } from '../mail/render.ts';
-import type { FreshDiary, TextRun } from '../reader/reader.ts';
+import type { BackupMail, Mail } from '../mail/render.ts';
+import type { FreshDiary } from '../reader/reader.ts';
 import type { MarkRow, MarkSource, Pair, Person, SendMarks } from '../store/mail.ts';
 import type { ClockRange } from '../store/reading.ts';
 import type { Tx } from '../store/store.ts';
+import { passagesOf } from './passages.ts';
 
 // What a reminder would say right now (email-reminders D3, D5–D7), from the services that
 // own each rule: list unread from `reader`, the entry dots' lists from `wishes` and
@@ -46,7 +47,7 @@ export type NewContent = {
   content: Content | null;
   /** Each source holding something new, for first-seen times (D4). */
   sources: { source: MarkSource; id: string }[];
-  /** Every diary with another author's text, read or not, for the preview check (D10). */
+  /** Every diary with another author's text, read or not, for the check of what was shown (D10). */
   diaries: FreshDiary[];
 };
 
@@ -84,8 +85,7 @@ export async function newContent(
   ];
   if (!found.length) return { content: null, sources: [], diaries: all };
 
-  const latest = diaries.toSorted((a, b) => b.diaryDate.localeCompare(a.diaryDate))[0];
-  const first = latest && firstPassage(latest.fresh);
+  const shown = passagesOf(diaries, viewer.id, pair.partner.id);
   return {
     content: {
       mail: {
@@ -94,52 +94,20 @@ export async function newContent(
         diaryDates: diaries.map((d) => d.diaryDate),
         sharedPages: pages.length > 0,
         wishes: wishes.length > 0,
-        preview: latest && first ? { date: latest.diaryDate, text: first.text } : null,
+        passages: shown.diaries,
+        more: shown.more,
         thisYear,
       },
       marks: {
         diaries: diaries.map((d) => ({ diaryId: d.diaryId, ranges: d.fresh.map(plain) })),
         records,
         key: null,
-        preview:
-          latest && first
-            ? {
-                diaryId: latest.diaryId,
-                ranges: shownRanges(first.runs, previewOf(first.text).units),
-              }
-            : null,
+        shown: shown.ranges,
       },
     },
     sources: found,
     diaries: all,
   };
-}
-
-/**
- * The first new text as the reader sees it (D5 "第一段新文字"): the first fresh run and every
- * one after it with no visible character between, however clock gaps or writer instances
- * split them.
- */
-function firstPassage(fresh: readonly TextRun[]): { text: string; runs: TextRun[] } | undefined {
-  const [head, ...rest] = fresh;
-  if (!head) return undefined;
-  const runs = [head];
-  for (const run of rest) {
-    const last = runs.at(-1)!;
-    if (last.at + last.text.length !== run.at) break;
-    runs.push(run);
-  }
-  return { text: runs.map((r) => r.text).join(''), runs };
-}
-
-/** The clock ranges of the first `units` UTF-16 units of `runs`, in order. */
-function shownRanges(runs: readonly TextRun[], units: number): ClockRange[] {
-  let left = units;
-  return runs.flatMap(({ clientId, from, text }) => {
-    const take = Math.min(left, text.length);
-    left -= take;
-    return take > 0 ? [{ clientId, from, to: from + take }] : [];
-  });
 }
 
 const overlaps = (a: ClockRange, b: ClockRange) =>
@@ -161,7 +129,8 @@ function within(inner: ClockRange, outer: readonly ClockRange[]): boolean {
 
 /**
  * For a mail already requested once (D10 复查): whether any of what it reported is still
- * new now, and whether every character of its preview still exists.
+ * new now, and whether every character it shows, context included, still exists
+ * (email-preview-passages D5).
  */
 export function stillStands(
   stored: SendMarks,
@@ -174,9 +143,11 @@ export function stillStands(
     stored.diaries.some((d) =>
       d.ranges.some((r) => (freshNow.get(d.diaryId) ?? []).some((f) => overlaps(r, f))),
     ) || stored.records.some((r) => recordsNow.has(keyOf(r.source, r.id)));
-  const preview = stored.preview;
-  const others = preview && now.diaries.find((d) => d.diaryId === preview.diaryId)?.others;
-  const previewKept = !preview || preview.ranges.every((r) => within(r, others ?? []));
+  const shown = stored.shown ?? (stored.preview ? [stored.preview] : []);
+  const previewKept = shown.every(({ diaryId, ranges }) => {
+    const visible = now.diaries.find((d) => d.diaryId === diaryId)?.visible ?? [];
+    return ranges.every((r) => within(r, visible));
+  });
   return { anyNew, previewKept };
 }
 
@@ -212,7 +183,7 @@ export async function anniversary(
       diaries: [],
       records: [],
       key: { source: 'anniversary', id: a.id, key: a.next.date },
-      preview: null,
+      shown: [],
     },
   };
 }
@@ -240,7 +211,7 @@ export function backup(
       diaries: [],
       records: [],
       key: { source: 'backup', id: '', key: reason },
-      preview: null,
+      shown: [],
     },
   };
 }

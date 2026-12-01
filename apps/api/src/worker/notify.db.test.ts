@@ -208,7 +208,7 @@ async function round(minutes: number, notifier = notify) {
 }
 
 describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
-  it('[adr:email-reminders#1] [adr:email-reminders#3] names only shared dates, previews 50 characters of new diary text, and counts a frozen share', async () => {
+  it('[adr:email-reminders#1] [adr:email-preview-passages#2] names only shared dates, shows the new diary text, and counts a frozen share', async () => {
     const { a, b, saveRange } = await couple();
     const shared = await diaryOf(a, '2026-06-20');
     const secret = await diaryOf(a, '2026-07-05');
@@ -223,7 +223,7 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     const [mail] = mailsTo(b);
     expect(mail!.body.subject).toBe('小红写了新内容');
     expect(mail!.body.text).toContain('6 月 20 日的日记');
-    expect(mail!.body.text).toContain(`「今天下班路上看到一只很胖的橘猫，${'喵'.repeat(34)}……」`);
+    expect(mail!.body.text).toContain(`「今天下班路上看到一只很胖的橘猫，${'喵'.repeat(60)}」`);
     for (const part of [mail!.body.text, mail!.body.html, mail!.body.subject]) {
       expect(part).not.toContain('PRIVATE-WORDS');
       expect(part).not.toContain('7 月 5 日');
@@ -314,7 +314,8 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     await round(305);
     await round(366);
     expect(mailsTo(b)).toHaveLength(2);
-    expect(mailsTo(b)[1]!.body.text).toContain('「第二段」');
+    // What was reported comes back only as context.
+    expect(mailsTo(b)[1]!.body.text).toContain('「〔第一段〕第二段」');
 
     await write(a, diaryId, append('第三段'));
     await round(370);
@@ -324,7 +325,7 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     // The next UTC day (B never reported a zone).
     await round(23 * 60);
     expect(mailsTo(b)).toHaveLength(3);
-    expect(mailsTo(b)[2]!.body.text).toContain('「第三段」');
+    expect(mailsTo(b)[2]!.body.text).toContain('「〔第一段第二段〕第三段」');
   });
 
   it('[adr:email-reminders#6] stays quiet in the sleep schedule and sends when it ends', async () => {
@@ -423,6 +424,29 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     await round(64);
     expect(mailsTo(b)).toHaveLength(1);
     expect(await sends(b)).toEqual([
+      expect.objectContaining({ status: 'unknown', error_code: 'preview_deleted' }),
+    ]);
+  });
+
+  it('[adr:email-preview-passages#5] stops for good when context it showed was deleted after a request', async () => {
+    const { a, b } = await couple();
+    const diaryId = await diaryOf(a, '2026-06-29');
+    await write(a, diaryId, append('上一封提醒过的'));
+    await round(0);
+    await round(61);
+    expect(mailsTo(b)).toHaveLength(1);
+
+    await write(a, diaryId, append('新写的'));
+    await round(62);
+    fake.next('drop');
+    await round(61 + 4 * 60 + 5);
+    expect(mailsTo(b)[1]!.body.text).toContain('「〔上一封提醒过的〕新写的」');
+    // Only context goes; the new text is untouched.
+    await write(a, diaryId, (t) => t.delete(0, 1));
+    await round(61 + 4 * 60 + 8);
+    expect(mailsTo(b)).toHaveLength(2);
+    expect(await sends(b)).toEqual([
+      expect.objectContaining({ status: 'sent' }),
       expect.objectContaining({ status: 'unknown', error_code: 'preview_deleted' }),
     ]);
   });

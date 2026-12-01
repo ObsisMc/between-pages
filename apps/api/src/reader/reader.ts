@@ -64,17 +64,26 @@ export type CharacterInfo = { author: string; writtenAt: Date; clockAdjusted: bo
  */
 export type TextRun = ClockRange & { text: string; at: number };
 
+/** A run of visible text and whether the viewer wrote it. */
+export type VisibleRun = TextRun & { mine: boolean };
+
 /**
  * A diary the viewer may read that holds another author's text (email-reminders D3):
- * `fresh` is its list unread minus what mails already reported, `others` all of that
- * author's visible text, read or not.
+ * `fresh` is its list unread minus what mails already reported, `visible` every visible
+ * character of either author, read or not, and `unsettled` what is not yet in a history
+ * point, which list unread leaves out and a mail never shows (email-preview-passages D2).
  */
 export type FreshDiary = {
   diaryId: string;
   diaryDate: string;
+  /** The viewer's own diary; otherwise one the partner shares. */
+  ownDiary: boolean;
   fresh: TextRun[];
-  others: TextRun[];
+  visible: VisibleRun[];
+  unsettled: ClockRange[];
 };
+
+type FreshText = Pick<FreshDiary, 'fresh' | 'visible' | 'unsettled'>;
 
 /** The caller's own diary on the day list (unread-and-day-page D3). */
 export type OwnDayCard = {
@@ -175,7 +184,7 @@ function uncoveredParts(
  * order: visible characters another author wrote that are neither in the viewer's read
  * coverage nor inserted after `cutoff`, the version of the newest history point. Character
  * identity decides, never a version or time comparison of the whole diary (invariant 2).
- * `others` is every visible character of another author, read or not.
+ * `visible` is every visible character, `unsettled` the characters inserted after `cutoff`.
  */
 async function unreadRuns(
   queries: DiaryQueries,
@@ -185,19 +194,24 @@ async function unreadRuns(
   cutoff: number,
   bound: number,
   read?: readonly ClockRange[],
-): Promise<{ unread: TextRun[]; others: TextRun[] }> {
-  let offset = 0;
-  const others = authorRuns(doc, await queries.bindings(diaryId))
-    .map((run) => {
-      const at = offset;
-      offset += run.text.length;
-      return { author: run.author, clientId: run.client, from: run.clock, at, text: run.text };
-    })
-    .filter((run) => run.author !== viewer)
-    .map(({ clientId, from, at, text }) => ({ clientId, from, to: from + text.length, text, at }));
-  if (!others.length) return { unread: [], others };
-  const covered = [...(read ?? (await queries.readRanges(viewer, diaryId)))];
-  if (cutoff < bound) covered.push(...(await queries.insertedAfter(diaryId, cutoff)));
+): Promise<{ unread: TextRun[]; visible: VisibleRun[]; unsettled: ClockRange[] }> {
+  let at = 0;
+  const visible = authorRuns(doc, await queries.bindings(diaryId)).map((run) => {
+    const out = {
+      clientId: run.client,
+      from: run.clock,
+      to: run.clock + run.text.length,
+      text: run.text,
+      at,
+      mine: run.author === viewer,
+    };
+    at += run.text.length;
+    return out;
+  });
+  const others = visible.filter((run) => !run.mine);
+  if (!others.length) return { unread: [], visible, unsettled: [] };
+  const unsettled = cutoff < bound ? await queries.insertedAfter(diaryId, cutoff) : [];
+  const covered = [...(read ?? (await queries.readRanges(viewer, diaryId))), ...unsettled];
   const byClient = Map.groupBy(
     covered.sort((a, b) => a.from - b.from),
     (range) => range.clientId,
@@ -211,7 +225,7 @@ async function unreadRuns(
       at: run.at + from - run.from,
     })),
   );
-  return { unread, others };
+  return { unread, visible, unsettled };
 }
 
 /** Whether `viewer` has list unread in `doc`: any run of `unreadRuns`. */
@@ -385,7 +399,7 @@ async function dayCards(
  */
 export type ReaderMemo = {
   unread: Map<string, { inputs: string; unread: boolean }>;
-  fresh: Map<string, { inputs: string; fresh: TextRun[]; others: TextRun[] }>;
+  fresh: Map<string, FreshText & { inputs: string }>;
 };
 export const createReaderMemo = (): ReaderMemo => ({ unread: new Map(), fresh: new Map() });
 
@@ -513,7 +527,7 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
     text: { diaryId: string; generationId: string; bound: number; cutoff: number },
     read: readonly ClockRange[],
     notified: readonly ClockRange[],
-  ): Promise<{ fresh: TextRun[]; others: TextRun[] }> {
+  ): Promise<FreshText> {
     const inputs = [
       text.generationId,
       text.bound,
@@ -529,7 +543,7 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
       doc = await queries.state(text.diaryId, text.generationId, text.bound);
     } catch (error) {
       if (!(error instanceof VersionUnreadable)) throw error;
-      return { fresh: [], others: [] };
+      return { fresh: [], visible: [], unsettled: [] };
     }
     const covered = [...read, ...notified];
     const runs = await unreadRuns(
@@ -541,7 +555,7 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
       text.bound,
       covered,
     );
-    const value = { inputs, fresh: runs.unread, others: runs.others };
+    const value = { inputs, fresh: runs.unread, visible: runs.visible, unsettled: runs.unsettled };
     memos.fresh.set(key, value);
     return value;
   }
@@ -788,6 +802,7 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
         const out: FreshDiary[] = [];
         const add = async (
           diaryDate: string,
+          ownDiary: boolean,
           text: { diaryId: string; generationId: string; bound: number; cutoff: number },
         ) => {
           const found = await freshOf(
@@ -797,10 +812,11 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
             reads.get(text.diaryId) ?? [],
             notified.get(text.diaryId) ?? [],
           );
-          if (found.others.length) out.push({ diaryId: text.diaryId, diaryDate, ...found });
+          if (found.visible.some((run) => !run.mine))
+            out.push({ diaryId: text.diaryId, diaryDate, ownDiary, ...found });
         };
         for (const row of own)
-          await add(row.diaryDate, {
+          await add(row.diaryDate, true, {
             diaryId: row.id,
             generationId: row.generationId,
             bound: row.version,
@@ -816,7 +832,7 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
             received.get(diary.id) ?? [],
           )!;
           const cutoff = epoch.closedAt ? bound : cutoffOf(timeline);
-          await add(epoch.diaryDate, {
+          await add(epoch.diaryDate, false, {
             diaryId: diary.id,
             generationId: epoch.generationId,
             bound,
