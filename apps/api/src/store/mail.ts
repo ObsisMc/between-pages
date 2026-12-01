@@ -37,12 +37,18 @@ export type MarkRow = {
   notifiedAt: Date | null;
 };
 
-/** What an accepted mail writes (D10 第 3 步), and where its preview came from. */
+/** What an accepted mail writes (D10 第 3 步), and every diary character it shows. */
 export type SendMarks = {
   diaries: { diaryId: string; ranges: ClockRange[] }[];
   records: { source: MarkSource; id: string; mark: number }[];
   key: { source: 'anniversary' | 'backup'; id: string; key: string } | null;
-  preview: { diaryId: string; ranges: ClockRange[] } | null;
+  /** By diary, context included (email-preview-passages D5). */
+  shown?: { diaryId: string; ranges: ClockRange[] }[];
+  /**
+   * The one preview of a record a worker before email-preview-passages wrote; read as
+   * `shown` (D5 兼容). Such a record ends within 24 hours of that deploy: remove it then.
+   */
+  preview?: { diaryId: string; ranges: ClockRange[] } | null;
 };
 
 export type SendStatus = 'sending' | 'sent' | 'cancelled' | 'unknown' | 'failed' | 'abandoned';

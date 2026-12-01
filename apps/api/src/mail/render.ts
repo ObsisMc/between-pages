@@ -14,10 +14,23 @@ import {
 } from '@react-email/components';
 import type { Category } from './tokens.ts';
 
-// The three reminder emails (email-reminders D5–D8), rendered by React Email into HTML and
+// The three reminder emails (email-reminders D5–D8, email-preview-passages), rendered by React Email into HTML and
 // plain text. Composed with jsx() rather than JSX syntax: Node runs the API's TypeScript
 // as is and cannot load .tsx (D10 技术设计). Every name and preview passes through React's
 // escaping; nothing here is raw HTML. Chinese only (本文不负责: 英文邮件).
+
+/**
+ * One passage of a diary as shown: new text and the context around it, already cut and
+ * folded, in reading order. Context ("……" included) is drawn grey, or in 〔〕 as plain text.
+ */
+export type Passage = { text: string; fresh: boolean }[];
+
+/** A diary's passages; `whose` names the diary only when two of one date are shown. */
+export type DiaryPassages = {
+  date: string;
+  whose: 'mine' | 'partner' | null;
+  passages: Passage[];
+};
 
 export type NewContentMail = {
   category: 'new_content';
@@ -26,8 +39,10 @@ export type NewContentMail = {
   diaryDates: string[];
   sharedPages: boolean;
   wishes: boolean;
-  /** The first new text of the latest such diary, unshortened; see `previewOf`. */
-  preview: { date: string; text: string } | null;
+  /** In the order shown: the newest diary first (email-preview-passages D1). */
+  passages: DiaryPassages[];
+  /** Some new text did not fit (email-preview-passages D4). */
+  more: boolean;
   /** The recipient's local year: dates in it are written without the year. */
   thisYear: number;
 };
@@ -63,36 +78,6 @@ export type Rendered = {
 
 /** The site and the recipient's unsubscribe token for this mail's category. */
 export type Envelope = { origin: string; token: string };
-
-const PREVIEW_GRAPHEMES = 50;
-const graphemes = new Intl.Segmenter('zh', { granularity: 'grapheme' });
-
-const fold = (text: string) => text.replace(/\s+/g, ' ').trim();
-const SPACE = /^\s+$/u;
-
-/**
- * The preview of a run of new text (D5): at most 50 grapheme clusters with whitespace
- * folded, "……" when cut. `units` is how many UTF-16 units of `raw` it shows, so the
- * caller can check later that those characters still exist.
- */
-export function previewOf(raw: string): { shown: string; units: number } {
-  let count = 0;
-  let units = 0;
-  let space = false;
-  for (const { segment } of graphemes.segment(raw)) {
-    if (SPACE.test(segment)) {
-      space = count > 0;
-      units += segment.length;
-      continue;
-    }
-    const next = count + (space ? 1 : 0) + 1;
-    if (next > PREVIEW_GRAPHEMES) return { shown: `${fold(raw.slice(0, units))}……`, units };
-    count = next;
-    space = false;
-    units += segment.length;
-  }
-  return { shown: fold(raw), units: raw.length };
-}
 
 const parts = (iso: string) => iso.split('-').map(Number) as [number, number, number];
 
@@ -141,17 +126,47 @@ function newContent(mail: NewContentMail) {
           : sharedPages
             ? '/shared-pages'
             : '/wishes';
-  const body = [
+  const body = (plain: boolean) => [
     paragraph(`${name}写了新内容：`),
     ...lines.map((line) => paragraph(`· ${line}`, { margin: '4px 0' })),
-    ...(mail.preview
-      ? [
-          paragraph(`${dayText(mail.preview.date)}的日记里：`, { marginTop: '20px' }),
-          paragraph(`「${previewOf(mail.preview.text).shown}」`, { color: '#4a4036' }),
-        ]
-      : []),
+    ...mail.passages.flatMap(({ date, whose, passages }) => [
+      paragraph(
+        `${dayText(date)}${whose === 'mine' ? '你的' : whose === 'partner' ? `${name}的` : '的'}日记里：`,
+        { marginTop: '20px' },
+      ),
+      ...passages.map((passage) => passageText(passage, plain)),
+    ]),
+    ...(mail.more ? [paragraph('还有更多，去应用里看', { marginTop: '16px' })] : []),
   ];
-  return { subject, body, button: { label: '去看看', path } };
+  return { subject, body: body(false), plainBody: body(true), button: { label: '去看看', path } };
+}
+
+const NEW_COLOR = '#4a4036';
+const CONTEXT_COLOR = '#9a8f84';
+
+/** Line breaks inside a passage, as `<br>`. */
+const withBreaks = (text: string): ReactNode[] =>
+  text.split('\n').flatMap((line, i) => (i ? [jsx('br', {}, i), line] : [line]));
+
+/**
+ * One passage in 「」: context grey in HTML, and in 〔〕 in the plain text, where no color
+ * tells it from new text (email-preview-passages D3).
+ */
+function passageText(passage: Passage, plain: boolean) {
+  return jsxs(Text, {
+    style: { fontSize: '16px', lineHeight: '26px', margin: '8px 0', color: NEW_COLOR },
+    children: [
+      '「',
+      ...passage.map(({ text, fresh }, i) =>
+        fresh
+          ? jsx('span', { children: withBreaks(text) }, i)
+          : plain
+            ? `〔${text}〕`
+            : jsx('span', { style: { color: CONTEXT_COLOR }, children: text }, i),
+      ),
+      '」',
+    ],
+  });
 }
 
 /** What the day is, as the home strip names it, with the partner's name for "TA". */
@@ -173,6 +188,7 @@ function anniversary(mail: AnniversaryMail) {
   return {
     subject,
     body: [paragraph(`${subject}。`)],
+    plainBody: null,
     button: { label: '看看这个纪念日', path: `/anniversaries/${mail.anniversaryId}` },
   };
 }
@@ -194,6 +210,7 @@ function backup(mail: BackupMail) {
   return {
     subject: BACKUP_SUBJECTS[mail.reason],
     body: [paragraph(BACKUP_BODIES[mail.reason])],
+    plainBody: null,
     button: { label: '打开备份', path: '/backup' },
   };
 }
@@ -260,8 +277,16 @@ function document(
   });
 }
 
+/** A mail's parts; `plainBody` is the body for the plain text when it differs from the HTML's. */
+type Built = {
+  subject: string;
+  body: ReactNode[];
+  plainBody: ReactNode[] | null;
+  button: { label: string; path: string };
+};
+
 const BUILDERS: {
-  [C in Category]: (mail: Extract<Mail, { category: C }>) => ReturnType<typeof backup>;
+  [C in Category]: (mail: Extract<Mail, { category: C }>) => Built;
 } = {
   new_content: newContent,
   anniversary,
@@ -270,22 +295,23 @@ const BUILDERS: {
 
 /** Subject, HTML, plain text and unsubscribe headers of one mail. */
 export async function renderMail(mail: Mail, envelope: Envelope): Promise<Rendered> {
-  const built = (BUILDERS[mail.category] as (m: Mail) => ReturnType<typeof backup>)(mail);
+  const built = (BUILDERS[mail.category] as (m: Mail) => Built)(mail);
   const token = encodeURIComponent(envelope.token);
   const oneClick = `${envelope.origin}/api/mail/unsubscribe?token=${token}`;
-  const element = document(
-    built.subject,
-    built.body,
-    { label: built.button.label, url: `${envelope.origin}${built.button.path}` },
-    {
-      unsubscribe: `${envelope.origin}/unsubscribe?token=${token}`,
-      manage: `${envelope.origin}/mail`,
-    },
-  );
+  const element = (body: ReactNode[]) =>
+    document(
+      built.subject,
+      body,
+      { label: built.button.label, url: `${envelope.origin}${built.button.path}` },
+      {
+        unsubscribe: `${envelope.origin}/unsubscribe?token=${token}`,
+        manage: `${envelope.origin}/mail`,
+      },
+    );
   return {
     subject: built.subject,
-    html: await render(element),
-    text: await render(element, { plainText: true }),
+    html: await render(element(built.body)),
+    text: await render(element(built.plainBody ?? built.body), { plainText: true }),
     headers: {
       'List-Unsubscribe': `<${oneClick}>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',

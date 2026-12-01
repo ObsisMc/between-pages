@@ -109,7 +109,8 @@ export function MailPage() {
             <p className="mt-1 text-sm text-ink-soft">登录用的 Google 邮箱，暂时不能更改。</p>
           </section>
           <p className="rounded-xl bg-accent px-4 py-3 text-sm leading-relaxed text-ink">
-            你写的字可能以约 50 字的预览出现在 TA 的提醒邮件里，发出后删改不会同步到邮件。
+            你新写的字（每封最多约 500 字），连同前后各一句左右，可能出现在 TA
+            的提醒邮件里；发出后删改不会同步到邮件。
           </p>
         </div>
       )}

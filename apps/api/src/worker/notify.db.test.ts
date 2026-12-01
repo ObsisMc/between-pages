@@ -99,9 +99,10 @@ async function person(name: string): Promise<Person> {
 }
 
 const JUNE: DateSelection = { include: [{ from: '2026-06-01', to: '2026-06-30' }], exclude: [] };
+const NONE: DateSelection = { include: [], exclude: [] };
 
-/** 小红 (A) and 小明 (B) bound; A shares June, B shares nothing. */
-async function couple(aShares: DateSelection = JUNE) {
+/** 小红 (A) and 小明 (B) bound; A shares June, B shares nothing unless `bShares`. */
+async function couple(aShares: DateSelection = JUNE, bShares: DateSelection = NONE) {
   const a = await person('小红');
   const b = await person('小明');
   const invited = routes.createInvitation.response.parse(
@@ -116,7 +117,7 @@ async function couple(aShares: DateSelection = JUNE) {
     (
       await send(b, 'POST', routes.acceptInvitation.path, {
         token: invited.token,
-        sharingSelection: { include: [], exclude: [] },
+        sharingSelection: bShares,
       })
     ).json(),
   );
@@ -140,7 +141,7 @@ async function couple(aShares: DateSelection = JUNE) {
         })
       ).statusCode,
     ).toBe(200);
-  return { a, b, unbind, saveRange };
+  return { a, b, spaceId: space.id, unbind, saveRange };
 }
 
 async function diaryOf(owner: Person, date: string) {
@@ -149,22 +150,30 @@ async function diaryOf(owner: Person, date: string) {
 }
 
 let nextClient = 91_000;
-/** One change as `owner` in their own diary, from a new editor instance unless `clientID` is given. */
+/**
+ * One change as `owner` in their own diary, or in the partner's shared one when `epochId` is
+ * given, from a new editor instance unless `clientID` is given.
+ */
 async function write(
   owner: Person,
   diaryId: string,
   change: (text: Y.Text) => void,
   clientID = nextClient++,
+  epochId?: string,
 ) {
-  const state = routes.diary.response.parse(
-    (await get(owner, path(routes.diary.path, { diaryId }))).json(),
-  ).diary;
+  const state = epochId
+    ? routes.sharedDiary.response.parse(
+        (await get(owner, path(routes.sharedDiary.path, { diaryId, epochId }))).json(),
+      ).diary
+    : routes.diary.response.parse((await get(owner, path(routes.diary.path, { diaryId }))).json())
+        .diary;
   const socket = await connectSocket(app, owner.cookie, ORIGIN);
   socket.send({
     v: 1,
     type: 'subscribe',
     diaryId,
     generationId: state.generationId,
+    ...(epochId ? { epochId } : {}),
     knownSeq: state.seq,
   });
   expect(await socket.next()).toMatchObject({ type: 'synced' });
@@ -175,6 +184,7 @@ async function write(
     diaryId,
     batchId,
     generationId: state.generationId,
+    ...(epochId ? { epochId } : {}),
     operations: [
       {
         operationId: randomUUID(),
@@ -208,7 +218,7 @@ async function round(minutes: number, notifier = notify) {
 }
 
 describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
-  it('[adr:email-reminders#1] [adr:email-reminders#3] names only shared dates, previews 50 characters of new diary text, and counts a frozen share', async () => {
+  it('[adr:email-reminders#1] [adr:email-preview-passages#2] names only shared dates, shows the new diary text, and counts a frozen share', async () => {
     const { a, b, saveRange } = await couple();
     const shared = await diaryOf(a, '2026-06-20');
     const secret = await diaryOf(a, '2026-07-05');
@@ -223,7 +233,7 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     const [mail] = mailsTo(b);
     expect(mail!.body.subject).toBe('小红写了新内容');
     expect(mail!.body.text).toContain('6 月 20 日的日记');
-    expect(mail!.body.text).toContain(`「今天下班路上看到一只很胖的橘猫，${'喵'.repeat(34)}……」`);
+    expect(mail!.body.text).toContain(`「今天下班路上看到一只很胖的橘猫，${'喵'.repeat(60)}」`);
     for (const part of [mail!.body.text, mail!.body.html, mail!.body.subject]) {
       expect(part).not.toContain('PRIVATE-WORDS');
       expect(part).not.toContain('7 月 5 日');
@@ -236,6 +246,22 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     });
     // The author is told nothing.
     expect(mailsTo(a)).toHaveLength(0);
+  });
+
+  it('names a date once, and opens it, when both diaries of that date hold new text', async () => {
+    const { a, b, spaceId } = await couple(JUNE, JUNE);
+    await write(a, await diaryOf(a, '2026-06-22'), append('写在小红的日记里'));
+    const theirs = await diaryOf(b, '2026-06-22');
+    const listed = routes.sharedDiaries.response
+      .parse((await get(a, path(routes.sharedDiaries.path, { spaceId }))).json())
+      .diaries.find((d) => d.diaryId === theirs)!;
+    await write(a, theirs, append('写在小明的日记里'), undefined, listed.epochId);
+
+    await round(0);
+    await round(61);
+    const { text } = mailsTo(b)[0]!.body;
+    expect(text).toContain('· 6 月 22 日的日记');
+    expect(text).toContain('去看看 http://localhost:5173/days/2026-06-22');
   });
 
   it('previews new text as one passage across a deleted typo and another editor instance', async () => {
@@ -314,7 +340,8 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     await round(305);
     await round(366);
     expect(mailsTo(b)).toHaveLength(2);
-    expect(mailsTo(b)[1]!.body.text).toContain('「第二段」');
+    // What was reported comes back only as context.
+    expect(mailsTo(b)[1]!.body.text).toContain('「〔第一段〕第二段」');
 
     await write(a, diaryId, append('第三段'));
     await round(370);
@@ -324,7 +351,7 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     // The next UTC day (B never reported a zone).
     await round(23 * 60);
     expect(mailsTo(b)).toHaveLength(3);
-    expect(mailsTo(b)[2]!.body.text).toContain('「第三段」');
+    expect(mailsTo(b)[2]!.body.text).toContain('「〔第一段第二段〕第三段」');
   });
 
   it('[adr:email-reminders#6] stays quiet in the sleep schedule and sends when it ends', async () => {
@@ -423,6 +450,29 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     await round(64);
     expect(mailsTo(b)).toHaveLength(1);
     expect(await sends(b)).toEqual([
+      expect.objectContaining({ status: 'unknown', error_code: 'preview_deleted' }),
+    ]);
+  });
+
+  it('[adr:email-preview-passages#5] stops for good when context it showed was deleted after a request', async () => {
+    const { a, b } = await couple();
+    const diaryId = await diaryOf(a, '2026-06-29');
+    await write(a, diaryId, append('上一封提醒过的'));
+    await round(0);
+    await round(61);
+    expect(mailsTo(b)).toHaveLength(1);
+
+    await write(a, diaryId, append('新写的'));
+    await round(62);
+    fake.next('drop');
+    await round(61 + 4 * 60 + 5);
+    expect(mailsTo(b)[1]!.body.text).toContain('「〔上一封提醒过的〕新写的」');
+    // Only context goes; the new text is untouched.
+    await write(a, diaryId, (t) => t.delete(0, 1));
+    await round(61 + 4 * 60 + 8);
+    expect(mailsTo(b)).toHaveLength(2);
+    expect(await sends(b)).toEqual([
+      expect.objectContaining({ status: 'sent' }),
       expect.objectContaining({ status: 'unknown', error_code: 'preview_deleted' }),
     ]);
   });
