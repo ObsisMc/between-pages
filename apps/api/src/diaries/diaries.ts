@@ -15,8 +15,8 @@ export type DiaryView = {
   seq: number;
   state: Uint8Array;
   bindings: Map<number, string>;
-  /** Every visible character's round key (text-round-numbers D4). */
-  rounds: RoundRange[];
+  /** Every visible character's round key (text-round-numbers D4); absent when unknown. */
+  rounds: RoundRange[] | undefined;
 };
 
 /** One home-page card; `excerpt` is null when the stored text fails verification. */
@@ -40,8 +40,8 @@ export type CatchUp = {
   bindings: Map<number, string>;
   /** The diary has a live epoch in the same snapshot: its new commits reach the partner. */
   shared: boolean;
-  /** Every visible character's round key as of `seq` (text-round-numbers D4). */
-  rounds: RoundRange[];
+  /** Every visible character's round key as of `seq` (text-round-numbers D4); absent when unknown. */
+  rounds: RoundRange[] | undefined;
 };
 
 const today = (timeZone: string) => isoDateIn(Date.now(), timeZone);
@@ -154,7 +154,7 @@ export function createDiaryService(store: Store) {
         const seq = await queries.seq(diaryId, generationId);
         if (knownSeq > seq) return 'STALE_CONTEXT';
         const bindings = await queries.bindings(diaryId);
-        const doc = await queries.state(diaryId, generationId, diary.version);
+        const doc = () => queries.state(diaryId, generationId, diary.version);
         return {
           seq,
           commits: await queries.deltasAfter(diaryId, generationId, knownSeq),

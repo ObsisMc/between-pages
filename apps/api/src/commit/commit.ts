@@ -10,7 +10,12 @@ import {
 import type { ErrorCode } from '@between-pages/contracts';
 import type { CommittedEvent } from '../events/events.ts';
 import { registerBackups } from '../outbox/outbox.ts';
-import { roundUpdate, visibleRuns, type RoundUpdate, type VisibleRun } from '../rounds/rounds.ts';
+import {
+  roundUpdate,
+  tryVisibleRuns,
+  type RoundUpdate,
+  type VisibleRun,
+} from '../rounds/rounds.ts';
 import type { LockedDocument, Receipt, Store } from '../store/store.ts';
 
 export type SubmitBatch = {
@@ -149,7 +154,8 @@ export function createCommitService(store: Store) {
           const state = await activeState(locked);
           const before = Y.encodeStateVector(state.doc);
           // Taken here, in memory: the cached document moves on with the next commit.
-          const visibleBefore = page ? null : visibleRuns(state.doc, state.bindings);
+          // Rounds are only shown: text they cannot read still commits, without them.
+          const visibleBefore = page ? null : tryVisibleRuns(state.doc, state.bindings);
           const result = acceptBatch(state.doc, updates, actor, state.bindings);
           // The rejected candidate holds a prefix of the batch; it is already out of the
           // cache and is dropped here.
@@ -177,12 +183,9 @@ export function createCommitService(store: Store) {
           else await registerBackups(locked, version, live);
           for (const clientId of result.claimedClientIds) state.bindings.set(clientId, actor);
           accepted = { ...state, version };
-          if (visibleBefore)
-            visible = {
-              before: visibleBefore,
-              after: visibleRuns(state.doc, state.bindings),
-              version,
-            };
+          const visibleAfter = visibleBefore && tryVisibleRuns(state.doc, state.bindings);
+          if (visibleBefore && visibleAfter)
+            visible = { before: visibleBefore, after: visibleAfter, version };
           return {
             ok: true,
             receipt,

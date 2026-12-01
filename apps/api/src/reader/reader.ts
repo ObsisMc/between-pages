@@ -28,15 +28,15 @@ export type SharedView = {
   state: Uint8Array;
   bindings: Map<number, string>;
   /** Every visible character's round key, as the owner gets for the same version (text-round-numbers D4). */
-  rounds: RoundRange[];
+  rounds: RoundRange[] | undefined;
 };
 
 export type SharedCatchUp = {
   seq: number;
   commits: { seq: number; publicId: string; delta: Uint8Array }[];
   bindings: Map<number, string>;
-  /** Every visible character's round key as of `seq`. */
-  rounds: RoundRange[];
+  /** Every visible character's round key as of `seq`; absent when unknown. */
+  rounds: RoundRange[] | undefined;
 };
 
 /**
@@ -610,7 +610,7 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
         if (knownSeq > seq) return 'STALE_CONTEXT';
         const commits = await queries.deltasAfter(diary.id, generationId, knownSeq, epochId);
         const all = await queries.bindings(diaryId);
-        const doc = await queries.state(diary.id, generationId, diary.version);
+        const doc = () => queries.state(diary.id, generationId, diary.version);
         return {
           seq,
           commits,
@@ -658,10 +658,13 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
     },
 
     /**
-     * One committed version as server-rendered author runs (D6), if `viewer` may see it.
-     * Throws VersionUnreadable when its stored parts fail their sha256.
+     * One committed version as server-rendered author runs (D6), if `viewer` may see it;
+     * with `numbered`, split by writing round, each with its displayed number
+     * (text-round-numbers D4), for the history preview. Without it, one run per author
+     * stretch, so the Google copy renders as before. Throws VersionUnreadable when its
+     * stored parts fail their sha256.
      */
-    version(viewer: string, diaryId: string, publicId: string) {
+    version(viewer: string, diaryId: string, publicId: string, numbered = false) {
       return store.read(async (queries) => {
         const diary = await queries.findDiary(diaryId);
         const timeline = diary && (await authorizedTimeline(queries, viewer, diary));
@@ -669,7 +672,17 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
         if (!commit) return null;
         const doc = await queries.state(diaryId, commit.generationId, commit.version);
         const visible = visibleRuns(doc, await queries.bindings(diaryId));
-        const runs = numberedRuns(visible, commit.version, await queries.roundSources(diaryId));
+        if (numbered) {
+          const sources = await queries.roundSources(diaryId);
+          const runs = numberedRuns(visible, commit.version, sources);
+          return { publicId, committedAt: commit.committedAt, runs };
+        }
+        const runs: { author: string; text: string }[] = [];
+        for (const run of visible) {
+          const last = runs.at(-1);
+          if (last?.author === run.author) last.text += run.text;
+          else runs.push({ author: run.author, text: run.text });
+        }
         return { publicId, committedAt: commit.committedAt, runs };
       });
     },

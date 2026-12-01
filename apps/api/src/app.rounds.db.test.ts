@@ -10,6 +10,8 @@ import {
   type RoundRange,
 } from '@between-pages/contracts';
 import { buildApp } from './app.ts';
+import { createReader } from './reader/reader.ts';
+import { createStore } from './store/store.ts';
 import { createDb, type Database } from './db/client.ts';
 import { query, testDatabaseUrl } from '../test/db.ts';
 import { client, edit, testSessions } from '../test/diary.ts';
@@ -451,5 +453,13 @@ describe.runIf(testDatabaseUrl)('rounds on the socket and in history', () => {
       { author: a.id, text: '早上写的。接着写。', round: 1 },
       { author: a.id, text: '晚上写的。', round: 2 },
     ]);
+    // The Google copy reads the same version as one run per author stretch, as before, so
+    // its rendered Doc does not change with the rounds.
+    const copied = await createReader(createStore(database.db)).version(
+      a.id,
+      diary.diaryId,
+      later.publicId,
+    );
+    expect(copied?.runs).toEqual([{ author: a.id, text: '早上写的。接着写。晚上写的。' }]);
   });
 });

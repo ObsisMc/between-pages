@@ -114,16 +114,38 @@ export function roundUpdate(
   };
 }
 
-/** The keys of `doc`, the diary's state at `version`, read in the caller's snapshot. */
+/**
+ * The keys of the diary's state at `version` (`doc`, or how to build it), read in the
+ * caller's snapshot; `undefined` when they cannot be worked out, such as for a state that
+ * fails its check. Numbers are only shown, so their failure never fails the read they ride
+ * on (text-round-numbers 失败与恢复).
+ */
 export async function readRounds(
   queries: DiaryQueries,
   diaryId: string,
-  doc: Y.Doc,
+  doc: Y.Doc | (() => Promise<Y.Doc>),
   version: number,
   bindings?: ReadonlyMap<number, string>,
-): Promise<RoundRange[]> {
-  const visible = visibleRuns(doc, bindings ?? (await queries.bindings(diaryId)));
-  return roundsAt(visible, version, await queries.roundSources(diaryId)).ranges;
+): Promise<RoundRange[] | undefined> {
+  try {
+    const state = typeof doc === 'function' ? await doc() : doc;
+    const visible = visibleRuns(state, bindings ?? (await queries.bindings(diaryId)));
+    return roundsAt(visible, version, await queries.roundSources(diaryId)).ranges;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `visibleRuns`, or null when the text cannot be read for rounds (an unbound clientID). */
+export function tryVisibleRuns(
+  doc: Y.Doc,
+  bindings: ReadonlyMap<number, string>,
+): VisibleRun[] | null {
+  try {
+    return visibleRuns(doc, bindings);
+  } catch {
+    return null;
+  }
 }
 
 /**

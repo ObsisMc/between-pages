@@ -20,7 +20,7 @@ function diaryState(view: DiaryView): ResponseOf<'diary'>['diary'] {
     seq: view.seq,
     state: base64(view.state),
     bindings: [...view.bindings].map(([clientId, userId]) => ({ clientId, userId })),
-    rounds: view.rounds,
+    ...(view.rounds ? { rounds: view.rounds } : {}),
   };
 }
 
@@ -35,7 +35,7 @@ function sharedState(view: SharedView): ResponseOf<'sharedDiary'>['diary'] {
     seq: view.seq,
     state: base64(view.state),
     bindings: [...view.bindings].map(([clientId, userId]) => ({ clientId, userId })),
-    rounds: view.rounds,
+    ...(view.rounds ? { rounds: view.rounds } : {}),
   };
 }
 
