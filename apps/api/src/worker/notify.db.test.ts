@@ -149,8 +149,13 @@ async function diaryOf(owner: Person, date: string) {
 }
 
 let nextClient = 91_000;
-/** One change as `owner` in their own diary from a new editor instance; its clientID. */
-async function write(owner: Person, diaryId: string, change: (text: Y.Text) => void) {
+/** One change as `owner` in their own diary, from a new editor instance unless `clientID` is given. */
+async function write(
+  owner: Person,
+  diaryId: string,
+  change: (text: Y.Text) => void,
+  clientID = nextClient++,
+) {
   const state = routes.diary.response.parse(
     (await get(owner, path(routes.diary.path, { diaryId }))).json(),
   ).diary;
@@ -163,7 +168,6 @@ async function write(owner: Person, diaryId: string, change: (text: Y.Text) => v
     knownSeq: state.seq,
   });
   expect(await socket.next()).toMatchObject({ type: 'synced' });
-  const clientID = nextClient++;
   const batchId = randomUUID();
   socket.send({
     v: 1,
@@ -232,6 +236,29 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     });
     // The author is told nothing.
     expect(mailsTo(a)).toHaveLength(0);
+  });
+
+  it('previews new text as one passage across a deleted typo and another editor instance', async () => {
+    const { a, b } = await couple();
+    const diaryId = await diaryOf(a, '2026-06-21');
+    // A backspaced typo leaves a clock gap; a later page load writes under another clientID.
+    const editor = await write(a, diaryId, append('做饭了'));
+    await write(a, diaryId, (t) => t.delete(1, 2), editor);
+    await write(a, diaryId, append('了一顿晚饭'), editor);
+    await write(a, diaryId, append('，今天很开心'));
+
+    await round(0);
+    fake.next('drop');
+    await round(61);
+    expect(mailsTo(b)[0]!.body.text).toContain('「做了一顿晚饭，今天很开心」');
+
+    // Every character shown is checked before a retry, not only the first run's.
+    await write(a, diaryId, (t) => t.delete(t.length - 2, 1));
+    await round(64);
+    expect(mailsTo(b)).toHaveLength(1);
+    expect(await sends(b)).toEqual([
+      expect.objectContaining({ status: 'unknown', error_code: 'preview_deleted' }),
+    ]);
   });
 
   it('[adr:display-name#3] [adr:display-name#5] mails nothing for a rename and says the new name in the next mail', async () => {

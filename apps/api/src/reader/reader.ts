@@ -57,8 +57,12 @@ export type SharedSummary = {
 
 export type CharacterInfo = { author: string; writtenAt: Date; clockAdjusted: boolean };
 
-/** Characters of one writer instance with their text, in document order. */
-export type TextRun = ClockRange & { text: string };
+/**
+ * Characters of one writer instance with their text, in document order. `at` is where the
+ * run starts in the visible text, so runs with nothing visible between them can be told
+ * apart from runs a clock gap or another writer instance merely splits.
+ */
+export type TextRun = ClockRange & { text: string; at: number };
 
 /**
  * A diary the viewer may read that holds another author's text (email-reminders D3):
@@ -182,14 +186,15 @@ async function unreadRuns(
   bound: number,
   read?: readonly ClockRange[],
 ): Promise<{ unread: TextRun[]; others: TextRun[] }> {
+  let offset = 0;
   const others = authorRuns(doc, await queries.bindings(diaryId))
+    .map((run) => {
+      const at = offset;
+      offset += run.text.length;
+      return { author: run.author, clientId: run.client, from: run.clock, at, text: run.text };
+    })
     .filter((run) => run.author !== viewer)
-    .map((run) => ({
-      clientId: run.client,
-      from: run.clock,
-      to: run.clock + run.text.length,
-      text: run.text,
-    }));
+    .map(({ clientId, from, at, text }) => ({ clientId, from, to: from + text.length, text, at }));
   if (!others.length) return { unread: [], others };
   const covered = [...(read ?? (await queries.readRanges(viewer, diaryId)))];
   if (cutoff < bound) covered.push(...(await queries.insertedAfter(diaryId, cutoff)));
@@ -203,6 +208,7 @@ async function unreadRuns(
       from,
       to,
       text: run.text.slice(from - run.from, to - run.from),
+      at: run.at + from - run.from,
     })),
   );
   return { unread, others };

@@ -1,6 +1,6 @@
 import type { ResponseOf } from '@between-pages/contracts';
 import { previewOf, type BackupMail, type Mail } from '../mail/render.ts';
-import type { FreshDiary } from '../reader/reader.ts';
+import type { FreshDiary, TextRun } from '../reader/reader.ts';
 import type { MarkRow, MarkSource, Pair, Person, SendMarks } from '../store/mail.ts';
 import type { ClockRange } from '../store/reading.ts';
 import type { Tx } from '../store/store.ts';
@@ -85,7 +85,7 @@ export async function newContent(
   if (!found.length) return { content: null, sources: [], diaries: all };
 
   const latest = diaries.toSorted((a, b) => b.diaryDate.localeCompare(a.diaryDate))[0];
-  const first = latest?.fresh[0];
+  const first = latest && firstPassage(latest.fresh);
   return {
     content: {
       mail: {
@@ -105,13 +105,7 @@ export async function newContent(
           latest && first
             ? {
                 diaryId: latest.diaryId,
-                ranges: [
-                  {
-                    clientId: first.clientId,
-                    from: first.from,
-                    to: first.from + previewOf(first.text).units,
-                  },
-                ],
+                ranges: shownRanges(first.runs, previewOf(first.text).units),
               }
             : null,
       },
@@ -119,6 +113,33 @@ export async function newContent(
     sources: found,
     diaries: all,
   };
+}
+
+/**
+ * The first new text as the reader sees it (D5 "第一段新文字"): the first fresh run and every
+ * one after it with no visible character between, however clock gaps or writer instances
+ * split them.
+ */
+function firstPassage(fresh: readonly TextRun[]): { text: string; runs: TextRun[] } | undefined {
+  const [head, ...rest] = fresh;
+  if (!head) return undefined;
+  const runs = [head];
+  for (const run of rest) {
+    const last = runs.at(-1)!;
+    if (last.at + last.text.length !== run.at) break;
+    runs.push(run);
+  }
+  return { text: runs.map((r) => r.text).join(''), runs };
+}
+
+/** The clock ranges of the first `units` UTF-16 units of `runs`, in order. */
+function shownRanges(runs: readonly TextRun[], units: number): ClockRange[] {
+  let left = units;
+  return runs.flatMap(({ clientId, from, text }) => {
+    const take = Math.min(left, text.length);
+    left -= take;
+    return take > 0 ? [{ clientId, from, to: from + take }] : [];
+  });
 }
 
 const overlaps = (a: ClockRange, b: ClockRange) =>
