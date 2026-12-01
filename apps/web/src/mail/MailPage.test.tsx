@@ -39,7 +39,7 @@ describe('MailPage', () => {
     expect(screen.getByText('alice@example.com')).toBeDefined();
     expect(
       screen.getByText(
-        '你写的字可能以约 50 字的预览出现在 TA 的提醒邮件里，发出后删改不会同步到邮件。',
+        '你新写的字（每封最多约 500 字），连同前后各一句左右，可能出现在 TA 的提醒邮件里；发出后删改不会同步到邮件。',
       ),
     ).toBeDefined();
 
