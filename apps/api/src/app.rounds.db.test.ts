@@ -362,6 +362,47 @@ describe.runIf(testDatabaseUrl)('which writes form rounds', () => {
   });
 });
 
+describe.runIf(testDatabaseUrl)('one diary at a time', () => {
+  it('[adr:text-round-numbers#7] groups a diary without the other diary of the same day', async () => {
+    const { a, b, spaceId, saveRange } = await pair();
+    await saveRange(ALL);
+    const diary = await ownDiary(a);
+    const owner = await subscribe(a, diary);
+    const pen = client(6601, bytesOf(diary.state));
+    await write(
+      owner.socket,
+      diary,
+      edit(pen, (t) => t.insert(0, '早上写的。')),
+    );
+    await receivedAt(diary.diaryId, await versionOf(diary.diaryId), T0);
+
+    // B writes in B's own diary of that day every half hour, which would join A's rounds
+    // if it counted for A's diary.
+    const other = await ownDiary(b);
+    const partnerSide = await subscribe(b, other);
+    const tab = client(6602, bytesOf(other.state));
+    for (let i = 1; i <= 5; i++) {
+      await write(
+        partnerSide.socket,
+        other,
+        edit(tab, (t) => t.insert(0, '乙')),
+      );
+      await receivedAt(other.diaryId, await versionOf(other.diaryId), T0 + i * 30 * MINUTE);
+    }
+    const later = await write(
+      owner.socket,
+      diary,
+      edit(pen, (t) => t.insert(5, '晚上写的。')),
+    );
+    await receivedAt(diary.diaryId, await versionOf(diary.diaryId), T0 + 170 * MINUTE);
+
+    const mine = await ownerView(a, diary.diaryId);
+    expect(later).toMatchObject({ roundKey: 1 });
+    expect(numbers(mine)).toBe('早上写的。1晚上写的。2');
+    expect(numbers(await partnerView(b, spaceId, diary.diaryId))).toBe('早上写的。1晚上写的。2');
+  });
+});
+
 describe.runIf(testDatabaseUrl)('rounds on the socket and in history', () => {
   it('[adr:text-round-numbers#3] keys what a commit wrote by server receipt time and keeps held keys', async () => {
     const { a } = await pair();
