@@ -99,9 +99,10 @@ async function person(name: string): Promise<Person> {
 }
 
 const JUNE: DateSelection = { include: [{ from: '2026-06-01', to: '2026-06-30' }], exclude: [] };
+const NONE: DateSelection = { include: [], exclude: [] };
 
-/** 小红 (A) and 小明 (B) bound; A shares June, B shares nothing. */
-async function couple(aShares: DateSelection = JUNE) {
+/** 小红 (A) and 小明 (B) bound; A shares June, B shares nothing unless `bShares`. */
+async function couple(aShares: DateSelection = JUNE, bShares: DateSelection = NONE) {
   const a = await person('小红');
   const b = await person('小明');
   const invited = routes.createInvitation.response.parse(
@@ -116,7 +117,7 @@ async function couple(aShares: DateSelection = JUNE) {
     (
       await send(b, 'POST', routes.acceptInvitation.path, {
         token: invited.token,
-        sharingSelection: { include: [], exclude: [] },
+        sharingSelection: bShares,
       })
     ).json(),
   );
@@ -140,7 +141,7 @@ async function couple(aShares: DateSelection = JUNE) {
         })
       ).statusCode,
     ).toBe(200);
-  return { a, b, unbind, saveRange };
+  return { a, b, spaceId: space.id, unbind, saveRange };
 }
 
 async function diaryOf(owner: Person, date: string) {
@@ -149,22 +150,30 @@ async function diaryOf(owner: Person, date: string) {
 }
 
 let nextClient = 91_000;
-/** One change as `owner` in their own diary, from a new editor instance unless `clientID` is given. */
+/**
+ * One change as `owner` in their own diary, or in the partner's shared one when `epochId` is
+ * given, from a new editor instance unless `clientID` is given.
+ */
 async function write(
   owner: Person,
   diaryId: string,
   change: (text: Y.Text) => void,
   clientID = nextClient++,
+  epochId?: string,
 ) {
-  const state = routes.diary.response.parse(
-    (await get(owner, path(routes.diary.path, { diaryId }))).json(),
-  ).diary;
+  const state = epochId
+    ? routes.sharedDiary.response.parse(
+        (await get(owner, path(routes.sharedDiary.path, { diaryId, epochId }))).json(),
+      ).diary
+    : routes.diary.response.parse((await get(owner, path(routes.diary.path, { diaryId }))).json())
+        .diary;
   const socket = await connectSocket(app, owner.cookie, ORIGIN);
   socket.send({
     v: 1,
     type: 'subscribe',
     diaryId,
     generationId: state.generationId,
+    ...(epochId ? { epochId } : {}),
     knownSeq: state.seq,
   });
   expect(await socket.next()).toMatchObject({ type: 'synced' });
@@ -175,6 +184,7 @@ async function write(
     diaryId,
     batchId,
     generationId: state.generationId,
+    ...(epochId ? { epochId } : {}),
     operations: [
       {
         operationId: randomUUID(),
@@ -236,6 +246,22 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     });
     // The author is told nothing.
     expect(mailsTo(a)).toHaveLength(0);
+  });
+
+  it('names a date once, and opens it, when both diaries of that date hold new text', async () => {
+    const { a, b, spaceId } = await couple(JUNE, JUNE);
+    await write(a, await diaryOf(a, '2026-06-22'), append('写在小红的日记里'));
+    const theirs = await diaryOf(b, '2026-06-22');
+    const listed = routes.sharedDiaries.response
+      .parse((await get(a, path(routes.sharedDiaries.path, { spaceId }))).json())
+      .diaries.find((d) => d.diaryId === theirs)!;
+    await write(a, theirs, append('写在小明的日记里'), undefined, listed.epochId);
+
+    await round(0);
+    await round(61);
+    const { text } = mailsTo(b)[0]!.body;
+    expect(text).toContain('· 6 月 22 日的日记');
+    expect(text).toContain('去看看 http://localhost:5173/days/2026-06-22');
   });
 
   it('previews new text as one passage across a deleted typo and another editor instance', async () => {

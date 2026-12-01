@@ -91,7 +91,8 @@ export async function newContent(
       mail: {
         category: 'new_content',
         partnerName: pair.partner.displayName,
-        diaryDates: diaries.map((d) => d.diaryDate),
+        // Both diaries of one date may hold new text; the mail names and opens the date once.
+        diaryDates: [...new Set(diaries.map((d) => d.diaryDate))],
         sharedPages: pages.length > 0,
         wishes: wishes.length > 0,
         passages: shown.diaries,
