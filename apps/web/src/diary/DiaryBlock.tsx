@@ -27,7 +27,10 @@ export type BlockReport = { state: DiaryState; hasText: boolean; previewing: boo
 /** One open history preview, and where the current text stood when it opened. */
 type Preview = { point: HistoryPointView; remoteChanges: number; scrollY: number };
 /** Who wrote a clicked character and when (TIME-03). */
-type Origin = { name: string; at: string; adjusted: boolean };
+type Origin = { name: string; at: string; adjusted: boolean; round: number | null };
+
+/** A press held this long is a long press, which selects text rather than asking (D5). */
+const LONG_PRESS_MS = 500;
 
 const writtenText = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -219,23 +222,51 @@ export function DiaryBlock({
       });
   }, [state, preview]);
 
-  // A click on a character asks the server who wrote it and when; the name comes from the space.
+  // A click on a character or a round number asks the server who wrote it and when, and
+  // lights that character's writing round (text-round-numbers D5); the name comes from the
+  // space. Only a plain click: a drag, a double click, a long press or a composition leaves
+  // the selection and the IME alone and shows nothing.
+  const pressedAt = useRef<number | null>(null);
+  /** Counts clicks, so an answer that comes after a later click is dropped. */
+  const clicks = useRef(0);
   const showOrigin = async (event: MouseEvent) => {
-    if (page) return;
-    const hit = session.current?.characterAt(event.clientX, event.clientY);
+    const pressed = pressedAt.current;
+    pressedAt.current = null;
+    const click = ++clicks.current;
+    if (page || !session.current) return;
+    // The second click of a double click takes back what its first one lit.
+    if (event.detail > 1) {
+      session.current.highlightRound(null);
+      return setOrigin(null);
+    }
+    const plain =
+      (pressed === null || performance.now() - pressed < LONG_PRESS_MS) &&
+      (window.getSelection()?.isCollapsed ?? true) &&
+      !session.current.composing();
+    if (!plain) return;
+    const number = (event.target as Element).closest?.('.round-mark');
+    const at = number instanceof HTMLElement ? number.dataset : null;
+    const hit =
+      at?.client && at.clock
+        ? { client: Number(at.client), clock: Number(at.clock) }
+        : session.current.characterAt(event.clientX, event.clientY);
+    session.current.highlightRound(hit);
     if (!hit) return setOrigin(null);
+    const round = session.current.roundOf(hit.client, hit.clock);
     try {
       const info = await callApi('character', {
         params: { diaryId, clientId: hit.client, clock: hit.clock },
         query: epochId ? { epochId } : {},
       });
+      if (click !== clicks.current) return;
       setOrigin({
         name: peopleRef.current.get(info.author)?.name ?? '我',
         at: writtenText.format(new Date(info.writtenAt)),
         adjusted: info.clockAdjusted,
+        round,
       });
     } catch {
-      setOrigin(null);
+      if (click === clicks.current) setOrigin(null);
     }
   };
 
@@ -326,6 +357,7 @@ export function DiaryBlock({
       {origin && (
         <p className="author-info mt-3 text-sm text-ink-soft" role="status">
           {origin.name} 写于 {origin.at}
+          {origin.round !== null && ` · 第 ${origin.round} 轮`}
           {origin.adjusted && '（设备时间不准，按服务器收到的时间）'}
         </p>
       )}
@@ -370,6 +402,7 @@ export function DiaryBlock({
         ref={place}
         className="diary-editor mt-2"
         hidden={!open || preview !== null}
+        onPointerDown={() => (pressedAt.current = performance.now())}
         onClick={(event) => void showOrigin(event)}
       />
       {state && (

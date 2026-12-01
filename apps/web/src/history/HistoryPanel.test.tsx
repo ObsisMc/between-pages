@@ -135,6 +135,34 @@ describe('HistoryPreview', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('[adr:text-round-numbers#5] ends each passage in its round number from the server', async () => {
+    stubApi({
+      [`GET /api/diaries/${DIARY}/history/${id(1)}`]: () =>
+        Response.json({
+          publicId: id(1),
+          committedAt: '2026-10-27T12:00:00Z',
+          runs: [
+            { author: ME, text: '早上写的\n', round: 1 },
+            { author: ME, text: '，', round: null },
+            { author: ME, text: '晚上写的', round: 2 },
+          ],
+        }),
+    });
+    render(
+      <HistoryPreview
+        diaryId={DIARY}
+        publicId={id(1)}
+        userId={ME}
+        currentChanged={false}
+        onClose={() => {}}
+      />,
+    );
+    const first = await screen.findByRole('img', { name: '第 1 轮' });
+    expect(first.previousSibling?.textContent).toBe('早上写的');
+    expect(first.nextSibling?.textContent).toBe('\n');
+    expect(screen.getAllByRole('img').map((el) => el.textContent)).toEqual(['1', '2']);
+  });
+
   it('says a version cannot be read instead of showing another', async () => {
     stubApi({
       [`GET /api/diaries/${DIARY}/history/${id(1)}`]: () =>

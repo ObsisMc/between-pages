@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { roundMarks } from '@between-pages/collab';
 import type { ResponseOf } from '@between-pages/contracts';
 import { ApiError, callApi } from '../api/client.ts';
 import { Button } from '../ui/index.ts';
@@ -10,6 +11,8 @@ type Version = ResponseOf<'historyVersion'>;
  * One committed version, read-only, as the server renders it (kernel D6). The text is
  * fetched here and held only while it is shown: diary text stays out of the query cache
  * (ADR-0006 §8). There is no way to restore it; copying and pasting it back is new input.
+ * Each passage ends in the writing-round number the server gave its runs (text-round-numbers
+ * D4, D6), placed by the same `roundMarks` as the live text, not selectable.
  */
 export function HistoryPreview({
   diaryId,
@@ -70,13 +73,30 @@ export function HistoryPreview({
       )}
       {shown?.version && (
         <div className="history-text py-4 text-[1.0625rem] leading-[1.9] whitespace-pre-wrap text-ink">
-          {shown.version.runs.map((run, i) => (
+          {numberedRuns(shown.version.runs).map(({ run, mark }, i) => (
             <span key={i} className={run.author === userId ? 'author-self' : 'author-other'}>
-              {run.text}
+              {mark === null ? (
+                run.text
+              ) : (
+                <>
+                  {run.text.slice(0, mark)}
+                  <sup className="round-mark" role="img" aria-label={`第 ${run.round} 轮`}>
+                    {run.round}
+                  </sup>
+                  {run.text.slice(mark)}
+                </>
+              )}
             </span>
           ))}
         </div>
       )}
     </section>
   );
+}
+
+/** The server's runs with where each passage's number goes; a server without rounds gives none. */
+function numberedRuns(runs: Version['runs']) {
+  const rounded = runs.map((run) => ({ ...run, round: run.round ?? null }));
+  const marks = roundMarks(rounded);
+  return rounded.map((run, i) => ({ run, mark: marks[i]! }));
 }

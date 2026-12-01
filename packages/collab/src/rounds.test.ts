@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ROUND_GAP, groupRounds, numberRounds, roundMarks, type RoundRun } from './rounds.ts';
+import {
+  ROUND_GAP,
+  groupRounds,
+  keyRuns,
+  numberRounds,
+  roundMarks,
+  type RoundRun,
+} from './rounds.ts';
 
 const MIN = 60_000;
 const at = (hh: number, mm: number) => (hh * 60 + mm) * MIN;
@@ -141,5 +148,33 @@ describe('roundMarks', () => {
         { author: 'a', text: '丙', round: 1 },
       ]),
     ).toEqual([1, 1, 1]);
+  });
+});
+
+describe('keyRuns', () => {
+  const runs = [
+    { author: 'a', client: 1, clock: 0, text: '甲乙丙丁' },
+    { author: 'b', client: 2, clock: 5, text: '戊己' },
+  ];
+
+  it('splits runs where keys change and gives unkeyed text its author’s fallback', () => {
+    const ranges = [
+      { client: 1, clock: 0, length: 2, key: 0 },
+      { client: 2, clock: 5, length: 2, key: 3 },
+    ];
+    expect(keyRuns(runs, ranges, (author) => (author === 'a' ? 9 : null))).toEqual([
+      { author: 'a', client: 1, clock: 0, text: '甲乙', key: 0 },
+      { author: 'a', client: 1, clock: 2, text: '丙丁', key: 9 },
+      { author: 'b', client: 2, clock: 5, text: '戊己', key: 3 },
+    ]);
+  });
+
+  it('leaves characters outside every range without a key', () => {
+    expect(keyRuns(runs, [{ client: 1, clock: 1, length: 1, key: 2 }]).map((p) => p.key)).toEqual([
+      null,
+      2,
+      null,
+      null,
+    ]);
   });
 });

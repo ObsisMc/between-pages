@@ -1026,3 +1026,135 @@ describe('written time', () => {
     expect(times(editor)).toEqual(['09:00:00', '09:00:00', '09:00:05', '09:00:06']);
   });
 });
+
+describe('writing rounds', () => {
+  const numbers = (editor: ReturnType<typeof setup>) =>
+    [...editor.view.dom.querySelectorAll('.round-mark:not(.round-mark-leave)')].map(
+      (el) => el.firstChild?.textContent,
+    );
+  const clientOf = (editor: ReturnType<typeof setup>, user: string) =>
+    [...editor.bindings].find(([, owner]) => owner === user)![0];
+  /** Keys by author: every committed character of one author takes one key. */
+  const keysBy = (editor: ReturnType<typeof setup>, keys: Record<string, number>) =>
+    authorRuns(editor.server, editor.bindings).map((run) => ({
+      client: run.client,
+      clock: run.clock,
+      length: run.text.length,
+      key: keys[run.author]!,
+    }));
+  const show = (
+    editor: ReturnType<typeof setup>,
+    keys: Record<string, number>,
+    pending: number | null = null,
+  ) => {
+    const ranges = keysBy(editor, keys);
+    editor.binding.showRounds({ ranges: () => ranges, pending: () => pending });
+  };
+
+  it('[adr:text-round-numbers#5] numbers each passage by round, none for one round, and adds no text', () => {
+    const editor = alongsideBob(); // 今天很累，抱抱！
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    expect(numbers(editor)).toEqual(['1', '2']);
+    const first = editor.view.dom.querySelector('.round-mark')!;
+    expect(first.getAttribute('aria-label')).toBe('第 1 轮');
+    expect(first.previousSibling?.textContent).toBe('今天很累，');
+    expect(editor.text()).toBe('今天很累，抱抱！');
+
+    show(editor, { [ALICE]: 0, [BOB]: 0 });
+    expect(numbers(editor)).toEqual([]);
+  });
+
+  it('[adr:text-round-numbers#1] gives own unconfirmed text the last commit’s key, never its neighbour’s', () => {
+    const editor = setup();
+    editor.type('第一段很长的文字');
+    editor.commit();
+    editor.bob((text) => text.insert(8, '回复的话'));
+    const ranges = keysBy(editor, { [ALICE]: 0, [BOB]: 1 });
+    let pending: number | null = 4;
+    editor.binding.showRounds({ ranges: () => ranges, pending: () => pending });
+    editor.select(3);
+    editor.type('补写的新内容');
+    // Written in the middle of the old passage, it is the newest round, not the old one.
+    expect(numbers(editor)).toEqual(['1', '3', '1', '2']);
+
+    // Without a recent commit the new text waits unnumbered, inside the old passage.
+    pending = null;
+    editor.binding.showRounds({ ranges: () => ranges, pending: () => pending });
+    expect(numbers(editor)).toEqual(['1', '2']);
+  });
+
+  it('[adr:text-round-numbers#8] lights a round until typing, Escape or a press outside', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    const bob = { client: clientOf(editor, BOB), clock: 0 };
+    const lit = () =>
+      [...editor.view.dom.querySelectorAll('.round-highlight')].map((el) => el.textContent);
+    const active = () =>
+      [...editor.view.dom.querySelectorAll('.round-mark-active')].map((el) => el.textContent);
+
+    editor.binding.highlightRound(bob);
+    expect(lit()).toEqual(['抱抱！']);
+    expect(active()).toEqual(['2']);
+    expect(editor.binding.roundOf(bob.client, 1)).toBe(2);
+    expect(editor.text()).toBe('今天很累，抱抱！');
+
+    editor.select(0);
+    editor.type('嗯');
+    expect(lit()).toEqual([]);
+
+    editor.binding.highlightRound(bob);
+    editor.press('Escape');
+    expect(lit()).toEqual([]);
+
+    editor.binding.highlightRound(bob);
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(lit()).toEqual([]);
+  });
+
+  it('[adr:text-round-numbers#9] shows the first numbers at once and fades later changes', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    expect(editor.view.dom.querySelectorAll('.round-mark-enter')).toHaveLength(0);
+
+    // Bob's text now counts as the earlier round: both numbers change.
+    show(editor, { [ALICE]: 5, [BOB]: 3 });
+    expect(numbers(editor)).toEqual(['2', '1']);
+    const old = [...editor.view.dom.querySelectorAll('.round-mark-old')].map(
+      (el) => el.textContent,
+    );
+    expect(old).toEqual(['1', '2']);
+
+    // One round left: the numbers go, fading out where they were.
+    show(editor, { [ALICE]: 3, [BOB]: 3 });
+    expect(numbers(editor)).toEqual([]);
+    expect(editor.view.dom.querySelectorAll('.round-mark-leave')).toHaveLength(2);
+  });
+
+  it('[adr:text-round-numbers#10] takes the number beside the caret away while an IME composes', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    const bobsNumber = editor.view.dom.querySelectorAll('.round-mark')[1];
+    const emitted = editor.operations.length;
+    editor.select(5); // right before Alice's number
+    const compose = (type: string) =>
+      editor.view.dom.dispatchEvent(new CompositionEvent(type, { bubbles: true }));
+    compose('compositionstart');
+    const { view } = editor;
+    view.dispatch(view.state.tr.insertText('n'));
+    expect(numbers(editor)).toEqual(['2']);
+    expect(editor.view.dom.querySelector('.round-mark')).toBe(bobsNumber);
+    expect(editor.operations).toHaveLength(emitted);
+
+    compose('compositionend');
+    view.dispatch(view.state.tr.insertText('嗯', 6, 7).setMeta('composition', 1));
+    expect(editor.text()).toBe('今天很累，嗯抱抱！');
+    expect(numbers(editor)).toEqual(['1', '2']);
+  });
+
+  it('hides the other person’s numbers with their text and keeps the own ones', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    editor.binding.setOwnTextOnly(true);
+    expect(numbers(editor)).toEqual(['1']);
+  });
+});

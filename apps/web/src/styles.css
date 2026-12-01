@@ -177,6 +177,72 @@
     background-image: linear-gradient(transparent 52%, var(--highlight-kept) 52%);
   }
 
+  /* A passage's writing-round number (text-round-numbers D3, D6): small, grey whoever
+     wrote it, after the passage's last character; never selected or copied. A press on it
+     lights its round (D5), so it has room enough for a finger only through the text. */
+  .round-mark {
+    position: relative;
+    margin-left: 0.1em;
+    color: var(--ink-soft);
+    font-family: var(--font-body);
+    font-size: 0.62em;
+    font-weight: normal;
+    line-height: 0;
+    vertical-align: super;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .round-mark-active {
+    color: var(--accent);
+  }
+
+  /* Every character of the round pressed (D5): a light tint, under any unread mark. */
+  .round-highlight {
+    background-color: color-mix(in srgb, var(--ink-soft) 16%, transparent);
+  }
+
+  /* A number that appears fades in; one that changes fades over the old one, which sits on
+     top of it as it goes; one that goes fades out (D6, `ROUND_FADE_MS`). */
+  .round-mark-enter {
+    animation: round-in 180ms ease-out;
+  }
+
+  .round-mark-old {
+    position: absolute;
+    left: 0;
+    animation: round-out 180ms ease-out forwards;
+  }
+
+  .round-mark-leave {
+    animation: round-out 180ms ease-out forwards;
+  }
+
+  @keyframes round-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes round-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  /* Reduced motion switches at once: no fade, and nothing old or gone is drawn. */
+  @media (prefers-reduced-motion: reduce) {
+    .round-mark-enter {
+      animation: none;
+    }
+
+    .round-mark-old,
+    .round-mark-leave {
+      display: none;
+    }
+  }
+
   /* A passage just jumped to (unread-and-day-page D4, space-records D8): two ochre pulses,
      then a fade to its mark, or to nothing where there is none, in `FLASH_MS` (3 s). Under
      reduced motion it only fades. The feed sets `data-flash`, which React leaves alone. */

@@ -1,5 +1,5 @@
 export { decodeText, type TextRun } from './decode.ts';
-export { DayText, type Passage } from './DayText.tsx';
+export { DayText, roundNumbers, type Passage } from './DayText.tsx';
 export {
   charTop,
   firstCharEndingBelow,

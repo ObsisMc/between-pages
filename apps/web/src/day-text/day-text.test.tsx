@@ -174,3 +174,74 @@ describe('visibleOthers', () => {
     }
   });
 });
+
+describe('round numbers', () => {
+  const runs = decodeText(
+    stateOf([
+      [1, ME, '早上写了一段。\n'],
+      [2, THEM, '抱抱'],
+    ]),
+  );
+  const numbers = (container: HTMLElement) =>
+    [...container.querySelectorAll('.round-mark')].map((el) => [
+      el.textContent,
+      el.getAttribute('aria-label'),
+      el.classList.contains('round-mark-enter'),
+    ]);
+
+  it('[adr:text-round-numbers#9] ends each passage in its number with the text, fading only later changes', () => {
+    const rounds = [
+      { client: 1, clock: 0, length: 8, key: 0 },
+      { client: 2, clock: 0, length: 2, key: 4 },
+    ];
+    const { container, rerender } = render(
+      <DayText runs={runs} readerId={ME} authorClass={authorClass} rounds={rounds} />,
+    );
+    expect(numbers(container)).toEqual([
+      ['1', '第 1 轮', false],
+      ['2', '第 2 轮', false],
+    ]);
+    // Before the line break, and the text itself has no number in it.
+    expect(container.querySelector('.round-mark')!.previousSibling?.textContent).toBe(
+      '早上写了一段。',
+    );
+    expect(
+      [...container.querySelectorAll('[data-client]')].map((el) => el.textContent).join(''),
+    ).toBe('早上写了一段。\n抱抱');
+
+    rerender(
+      <DayText
+        runs={runs}
+        readerId={ME}
+        authorClass={authorClass}
+        rounds={[
+          { client: 1, clock: 0, length: 8, key: 5 },
+          { client: 2, clock: 0, length: 2, key: 4 },
+        ]}
+      />,
+    );
+    expect(numbers(container)).toEqual([
+      ['2', '第 2 轮', true],
+      ['1', '第 1 轮', true],
+    ]);
+  });
+
+  it('[adr:text-round-numbers#11] shows no numbers without the server’s keys or with one round', () => {
+    const { container, rerender } = render(
+      <DayText runs={runs} readerId={ME} authorClass={authorClass} />,
+    );
+    expect(numbers(container)).toEqual([]);
+    rerender(
+      <DayText
+        runs={runs}
+        readerId={ME}
+        authorClass={authorClass}
+        rounds={[
+          { client: 1, clock: 0, length: 8, key: 1 },
+          { client: 2, clock: 0, length: 2, key: 1 },
+        ]}
+      />,
+    );
+    expect(numbers(container)).toEqual([]);
+  });
+});

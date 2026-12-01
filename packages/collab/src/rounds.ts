@@ -116,3 +116,66 @@ export function roundMarks(
   close();
   return marks;
 }
+
+/** Characters `[clock, clock + length)` of one clientID and their round key (D4). */
+export type KeyedRange = { client: number; clock: number; length: number; key: number };
+
+/** A visible piece of one author, clientID and key, as `numberRounds` takes it. */
+export type KeyedPiece = RoundRun & { client: number; clock: number };
+
+/**
+ * Visible author runs (as `authorRuns` gives them) split where their characters' keys
+ * change, in document order: a character takes the key of the range that holds it, or
+ * `unkeyed(author)` when none does (the browser's own unconfirmed text, D4), else `null`.
+ */
+export function keyRuns(
+  runs: readonly { author: string; client: number; clock: number; text: string }[],
+  ranges: readonly KeyedRange[],
+  unkeyed: (author: string) => number | null = () => null,
+): KeyedPiece[] {
+  const byClient = new Map<number, KeyedRange[]>();
+  for (const range of ranges) {
+    const list = byClient.get(range.client);
+    if (list) list.push(range);
+    else byClient.set(range.client, [range]);
+  }
+  for (const list of byClient.values()) list.sort((a, b) => a.clock - b.clock);
+  const pieces: KeyedPiece[] = [];
+  const push = (run: (typeof runs)[number], from: number, to: number, key: number | null) => {
+    if (to <= from) return;
+    const text = run.text.slice(from - run.clock, to - run.clock);
+    const last = pieces.at(-1);
+    if (
+      last?.client === run.client &&
+      last.key === key &&
+      last.author === run.author &&
+      last.clock + last.text.length === from
+    )
+      last.text += text;
+    else pieces.push({ author: run.author, client: run.client, clock: from, text, key });
+  };
+  for (const run of runs) {
+    const end = run.clock + run.text.length;
+    const list = byClient.get(run.client) ?? [];
+    let low = 0;
+    let high = list.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (list[mid]!.clock + list[mid]!.length <= run.clock) low = mid + 1;
+      else high = mid;
+    }
+    let at = run.clock;
+    const fallback = unkeyed(run.author);
+    for (let i = low; i < list.length && list[i]!.clock < end; i++) {
+      const range = list[i]!;
+      const from = Math.max(range.clock, at);
+      const to = Math.min(range.clock + range.length, end);
+      if (to <= from) continue;
+      push(run, at, from, fallback);
+      push(run, from, to, range.key);
+      at = to;
+    }
+    push(run, at, end, fallback);
+  }
+  return pieces;
+}

@@ -8,6 +8,7 @@ import {
   type ClientMessage,
   type CommitReceipt,
   type ErrorCode,
+  type RoundRange,
 } from '@between-pages/contracts';
 import { callApi } from '../api/client.ts';
 import { fromBase64, toBase64 } from './base64.ts';
@@ -32,7 +33,15 @@ export type SubmitResult =
   | { type: 'error'; code: ErrorCode }
   | { type: 'offline' };
 
-export type CommittedDelta = { seq: number; publicId: string; delta: Uint8Array };
+export type CommittedDelta = {
+  seq: number;
+  publicId: string;
+  delta: Uint8Array;
+  /** The round key of the text it wrote, when the server sent one (text-round-numbers D4). */
+  roundKey?: number;
+  /** Every visible character's round key, when this commit changed keys already held. */
+  rounds?: RoundRange[];
+};
 
 /**
  * `live` subscribed and caught up; `offline` reconnecting; `reauth` the session ended
@@ -66,6 +75,11 @@ export type SyncClientOptions = {
    * changes after it come through `onContext`. Never told on the partner's epoch.
    */
   onShared?: (shared: boolean) => void;
+  /**
+   * Every visible character's round key as of a catch-up (text-round-numbers D4), told
+   * before its commits reach `onCommits`; a server that sends none tells nothing.
+   */
+  onRounds?: (rounds: RoundRange[]) => void;
   /** Another person's caret in this generation, or null when it left (kernel D8). */
   onCaret?: (user: string, caret: { anchor: Uint8Array; head: Uint8Array } | null) => void;
 };
@@ -99,6 +113,7 @@ export function createSyncClient({
   onStatus,
   onContext,
   onShared,
+  onRounds,
   onCaret,
 }: SyncClientOptions): SyncClient {
   let seq = knownSeq;
@@ -145,7 +160,13 @@ export function createSyncClient({
   };
 
   const deliver = (
-    commits: { seq: number; publicId: string; delta: string }[],
+    commits: {
+      seq: number;
+      publicId: string;
+      delta: string;
+      roundKey?: number | undefined;
+      rounds?: RoundRange[] | undefined;
+    }[],
     bindings: ClientBinding[],
     broadcast: boolean,
   ) => {
@@ -153,7 +174,13 @@ export function createSyncClient({
     for (const commit of [...commits].sort((a, b) => a.seq - b.seq)) {
       if (commit.seq <= seq) continue;
       if (commit.seq !== seq + 1) return false;
-      next.push({ seq: commit.seq, publicId: commit.publicId, delta: fromBase64(commit.delta) });
+      next.push({
+        seq: commit.seq,
+        publicId: commit.publicId,
+        delta: fromBase64(commit.delta),
+        ...(commit.roundKey === undefined ? {} : { roundKey: commit.roundKey }),
+        ...(commit.rounds ? { rounds: commit.rounds } : {}),
+      });
       seq = commit.seq;
     }
     if (next.length > 0 || bindings.length > 0) onCommits(next, bindings, broadcast);
@@ -173,6 +200,8 @@ export function createSyncClient({
     switch (message.type) {
       case 'synced':
         if (message.diaryId !== diaryId || message.generationId !== generationId) return;
+        // The keys describe the text after these commits, so they are in place first.
+        if (message.rounds) onRounds?.(message.rounds);
         if (!deliver(message.commits, message.bindings, false)) return subscribe(ws);
         if (message.shared !== undefined) onShared?.(message.shared);
         live = true;

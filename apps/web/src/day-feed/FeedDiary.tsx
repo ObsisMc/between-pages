@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ReadRange } from '@between-pages/contracts';
+import type { ReadRange, RoundRange } from '@between-pages/contracts';
 import { callApi } from '../api/client.ts';
 import { DayText, decodeText, visibleOthers, type Clip, type TextRun } from '../day-text/index.ts';
 import {
@@ -10,7 +10,7 @@ import {
 } from '../read-tracker/index.ts';
 import { needsText, type DiaryRef, type LoadedVersion, type Side } from './model.ts';
 
-type Loaded = LoadedVersion & { runs: TextRun[] };
+type Loaded = LoadedVersion & { runs: TextRun[]; rounds: RoundRange[] | undefined };
 
 const NO_MARKS: readonly ReadRange[] = [];
 const quiet = () => () => undefined;
@@ -20,10 +20,12 @@ function readState({ diaryId, epochId }: DiaryRef) {
   return epochId
     ? callApi('sharedDiary', { params: { diaryId, epochId } }).then(({ diary }) => ({
         runs: decodeText(diary),
+        rounds: diary.rounds,
         frozen: diary.share === 'frozen',
       }))
     : callApi('diary', { params: { diaryId } }).then(({ diary }) => ({
         runs: decodeText(diary),
+        rounds: diary.rounds,
         frozen: false,
       }));
 }
@@ -136,6 +138,7 @@ export function FeedDiary({
             authorClass={authorClass}
             unread={unread ?? []}
             kept={others && read ? keptSpans(others, kept, read) : []}
+            rounds={text.rounds}
             rootRef={root}
           />
         ) : (

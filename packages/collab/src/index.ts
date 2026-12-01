@@ -12,8 +12,11 @@ export { authorRuns, insertedRanges, type AuthorRun, type CharacterRange } from 
 export {
   ROUND_GAP,
   groupRounds,
+  keyRuns,
   numberRounds,
   roundMarks,
+  type KeyedPiece,
+  type KeyedRange,
   type NumberedRun,
   type RoundRun,
 } from './rounds.ts';
