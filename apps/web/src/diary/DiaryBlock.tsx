@@ -222,10 +222,11 @@ export function DiaryBlock({
       });
   }, [state, preview]);
 
-  // A click on a character or a round number asks the server who wrote it and when, and
-  // lights that character's writing round (text-round-numbers D5); the name comes from the
-  // space. Only a plain click: a drag, a double click, a long press or a composition leaves
-  // the selection and the IME alone and shows nothing.
+  // A click on a character asks the server who wrote it and when, and looks at that
+  // character's writing round (text-round-numbers D5); the name comes from the space. Only a
+  // plain click: a drag, a double click, a long press or a composition leaves the selection
+  // and the IME alone and shows nothing. The mouse over a character looks at its round too,
+  // without asking the server; a finger has no hover.
   const pressedAt = useRef<number | null>(null);
   /** Counts clicks, so an answer that comes after a later click is dropped. */
   const clicks = useRef(0);
@@ -244,12 +245,7 @@ export function DiaryBlock({
       (window.getSelection()?.isCollapsed ?? true) &&
       !session.current.composing();
     if (!plain) return;
-    const number = (event.target as Element).closest?.('.round-mark');
-    const at = number instanceof HTMLElement ? number.dataset : null;
-    const hit =
-      at?.client && at.clock
-        ? { client: Number(at.client), clock: Number(at.clock) }
-        : session.current.characterAt(event.clientX, event.clientY);
+    const hit = session.current.characterAt(event.clientX, event.clientY);
     session.current.highlightRound(hit);
     if (!hit) return setOrigin(null);
     const round = session.current.roundOf(hit.client, hit.clock);
@@ -403,6 +399,11 @@ export function DiaryBlock({
         className="diary-editor mt-2"
         hidden={!open || preview !== null}
         onPointerDown={() => (pressedAt.current = performance.now())}
+        onPointerMove={(event) => {
+          if (event.pointerType !== 'touch')
+            session.current?.hoverAt({ left: event.clientX, top: event.clientY });
+        }}
+        onPointerLeave={() => session.current?.hoverAt(null)}
         onClick={(event) => void showOrigin(event)}
       />
       {state && (

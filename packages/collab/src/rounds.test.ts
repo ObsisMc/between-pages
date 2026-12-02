@@ -4,7 +4,9 @@ import {
   groupRounds,
   keyRuns,
   numberRounds,
+  roundFocus,
   roundMarks,
+  roundRole,
   type RoundRun,
 } from './rounds.ts';
 
@@ -176,5 +178,35 @@ describe('keyRuns', () => {
       null,
       null,
     ]);
+  });
+});
+
+describe('roundFocus and roundRole', () => {
+  const roles = (focus: ReturnType<typeof roundFocus>) =>
+    [1, 2, 3, 4, 5, 6].map((round) => roundRole(round, focus));
+
+  it('[adr:text-round-numbers#9] shows the round looked at and the one just before and after it', () => {
+    expect(roles(roundFocus([3]))).toEqual([null, 'before', 'current', 'after', null, null]);
+    // The first and last rounds have no neighbour on one side.
+    expect(roles(roundFocus([1]))).toEqual(['current', 'after', null, null, null, null]);
+    expect(roles(roundFocus([6]))).toEqual([null, null, null, null, 'before', 'current']);
+  });
+
+  it('[adr:text-round-numbers#9] makes every round of a selection current, from the earliest to the latest', () => {
+    // A selection over rounds 4, unnumbered small edits and 2 covers 3 between them too.
+    expect(roles(roundFocus([4, null, 2, 4]))).toEqual([
+      'before',
+      'current',
+      'current',
+      'current',
+      'after',
+      null,
+    ]);
+  });
+
+  it('[adr:text-round-numbers#9] shows nothing without a numbered round in view', () => {
+    expect(roundFocus([null, null])).toBeNull();
+    expect(roles(null)).toEqual([null, null, null, null, null, null]);
+    expect(roundRole(null, roundFocus([2]))).toBeNull();
   });
 });

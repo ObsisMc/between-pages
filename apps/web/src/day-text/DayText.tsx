@@ -1,7 +1,8 @@
-import { Fragment, useMemo, useState, type Ref } from 'react';
+import { Fragment, useMemo, useRef, useState, type RefObject } from 'react';
 import { keyRuns, numberRounds, tucksRoundNumber, type KeyedRange } from '@between-pages/collab';
 import type { TextRun } from './decode.ts';
 import { MarginBars } from './margin-bars.tsx';
+import { roundClass, useRoundFocus } from './round-focus.ts';
 import './day-text.css';
 
 /** A passage by text index, `[from, to)`, sorted and disjoint. */
@@ -11,31 +12,44 @@ type Mark = 'unread' | 'kept';
 type Marked = Passage & { mark: Mark };
 type Segment = { run: TextRun; from: number; to: number; mark: Mark | null };
 
+/** Characters `[from, to)` of one displayed writing round. */
+type RoundSpan = { from: number; to: number; round: number };
+
 const MARK_CLASS: Record<Mark, string> = { unread: 'day-text-unread', kept: 'day-text-kept' };
 
 /**
- * Where each passage's writing-round number goes (text-round-numbers D3): the text index it
- * follows → the number, by the same `numberRounds` as the editor and the server.
+ * The writing rounds of a text (text-round-numbers D3), by the same `numberRounds` as the
+ * editor and the server: where each passage's number goes (the text index it follows → the
+ * number) and the characters of each displayed round, in text order.
  */
-export function roundNumbers(
+export function roundLayout(
   runs: readonly TextRun[],
   rounds: readonly KeyedRange[],
-): Map<number, number> {
+): { numbers: Map<number, number>; spans: RoundSpan[] } {
   const pieces = keyRuns(runs, rounds);
   const numbered = numberRounds(pieces);
-  const out = new Map<number, number>();
+  const numbers = new Map<number, number>();
+  const spans: RoundSpan[] = [];
   let index = 0;
   pieces.forEach((piece, i) => {
     const { round, mark } = numbered[i]!;
-    if (round !== null && mark !== null) out.set(index + mark, round);
+    if (round !== null && mark !== null) numbers.set(index + mark, round);
+    if (round !== null) spans.push({ from: index, to: index + piece.text.length, round });
     index += piece.text.length;
   });
-  return out;
+  return { numbers, spans };
 }
+
+const NO_ROUNDS = { numbers: new Map<number, number>(), spans: [] as RoundSpan[] };
+
+/** The displayed round of the character at a text index, or null. */
+const roundAtIndex = (spans: readonly RoundSpan[], index: number): number | null =>
+  spans.find((span) => span.from <= index && index < span.to)?.round ?? null;
 
 /**
  * The runs cut where marked passages start and end, so each piece is wholly one kind, and
- * at each round number, so one piece ends where a number goes.
+ * at each round number and round boundary, so one piece ends where a number goes and holds
+ * one round.
  */
 function segmentsOf(
   runs: readonly TextRun[],
@@ -78,8 +92,10 @@ const markedOf = (unread: readonly Passage[], kept: readonly Passage[]): Marked[
  * what was set on it, such as a jump's flash. Every piece carries its clientID and first
  * clock; the other person's also `data-other`, which is what `visibleOthers` measures for
  * the read tracker. With `rounds`, the server's keys, each passage ends in its writing-round
- * number (text-round-numbers D3, D6): not selectable, named "第 N 轮", fading in when it
- * appears or changes after the first render. No editor, session or socket.
+ * number (text-round-numbers D3, D5, D6): hidden until its round is looked at
+ * (`useRoundFocus`: a selection, the mouse over it or a tap), when the rounds looked at and
+ * the ones just before and after are tinted and show their numbers; not selectable, named
+ * "第 N 轮", fading in when it changes after the first render. No editor, session or socket.
  */
 export function DayText({
   runs,
@@ -99,31 +115,42 @@ export function DayText({
   kept?: readonly Passage[];
   /** The server's round keys of the visible text; none shows no numbers. */
   rounds?: readonly KeyedRange[] | undefined;
-  rootRef?: Ref<HTMLDivElement>;
+  rootRef?: RefObject<HTMLDivElement | null>;
 }) {
-  const numbers = useMemo(
-    () => (rounds ? roundNumbers(runs, rounds) : new Map<number, number>()),
+  const { numbers, spans } = useMemo(
+    () => (rounds ? roundLayout(runs, rounds) : NO_ROUNDS),
     [runs, rounds],
   );
   // The numbers of the first render come with the text; later ones fade in (D6).
   const [initial] = useState(numbers);
-  const cuts = [...numbers.keys()].sort((a, b) => a - b);
+  const cuts = [...new Set([...numbers.keys(), ...spans.flatMap((s) => [s.from, s.to])])].sort(
+    (a, b) => a - b,
+  );
+  const own = useRef<HTMLDivElement | null>(null);
+  const root = rootRef ?? own;
+  const { focus, handlers } = useRoundFocus(root);
   return (
     <>
       <MarginBars />
-      <div className="day-text" ref={rootRef}>
+      <div className="day-text" ref={root} {...handlers}>
         {segmentsOf(runs, markedOf(unread, kept), cuts).map(({ run, from, to, mark }) => {
           const Piece = mark ? 'mark' : 'span';
           const number = numbers.get(to);
+          const round = roundAtIndex(spans, from);
           return (
             <Fragment key={from}>
               <Piece
-                className={[authorClass(run.author), mark ? MARK_CLASS[mark] : '']
+                className={[
+                  authorClass(run.author),
+                  mark ? MARK_CLASS[mark] : '',
+                  roundClass(round, focus),
+                ]
                   .filter(Boolean)
                   .join(' ')}
                 data-client={run.client}
                 data-clock={run.clock + from - run.index}
                 data-other={run.author === readerId ? undefined : ''}
+                data-round={round ?? undefined}
               >
                 {run.text.slice(from - run.index, to - run.index)}
               </Piece>
@@ -134,6 +161,7 @@ export function DayText({
                     'round-mark',
                     initial.get(to) !== number && 'round-mark-enter',
                     tucksRoundNumber(run.text[to - run.index - 1]) && 'round-mark-tucked',
+                    roundClass(number, focus) && 'round-mark-shown',
                   ]
                     .filter(Boolean)
                     .join(' ')}

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { roundMarks, tucksRoundNumber } from '@between-pages/collab';
 import type { ResponseOf } from '@between-pages/contracts';
 import { ApiError, callApi } from '../api/client.ts';
+import { roundClass, useRoundFocus } from '../day-text/index.ts';
 import { Button } from '../ui/index.ts';
 import { fullLabel } from './format.ts';
 
@@ -12,7 +13,8 @@ type Version = ResponseOf<'historyVersion'>;
  * fetched here and held only while it is shown: diary text stays out of the query cache
  * (ADR-0006 §8). There is no way to restore it; copying and pasting it back is new input.
  * Each passage ends in the writing-round number the server gave its runs (text-round-numbers
- * D4, D6), placed by the same `roundMarks` as the live text, not selectable.
+ * D4, D6), placed by the same `roundMarks` as the live text, not selectable, hidden until
+ * its round is looked at as in the feed (`useRoundFocus`, D5).
  */
 export function HistoryPreview({
   diaryId,
@@ -49,6 +51,9 @@ export function HistoryPreview({
     };
   }, [diaryId, publicId]);
 
+  const text = useRef<HTMLDivElement | null>(null);
+  const { focus, handlers } = useRoundFocus(text);
+
   const shown = loaded?.publicId === publicId ? loaded : undefined;
   return (
     <section className="mt-3" aria-label="历史版本预览">
@@ -72,20 +77,35 @@ export function HistoryPreview({
         </p>
       )}
       {shown?.version && (
-        <div className="history-text py-4 text-[1.0625rem] leading-[1.9] whitespace-pre-wrap text-ink">
+        <div
+          ref={text}
+          className="history-text py-4 text-[1.0625rem] leading-[1.9] whitespace-pre-wrap text-ink"
+          {...handlers}
+        >
           {numberedRuns(shown.version.runs).map(({ run, mark }, i) => (
-            <span key={i} className={run.author === userId ? 'author-self' : 'author-other'}>
+            <span
+              key={i}
+              className={[
+                run.author === userId ? 'author-self' : 'author-other',
+                roundClass(run.round, focus),
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              data-round={run.round ?? undefined}
+            >
               {mark === null ? (
                 run.text
               ) : (
                 <>
                   {run.text.slice(0, mark)}
                   <sup
-                    className={
-                      tucksRoundNumber(run.text[mark - 1])
-                        ? 'round-mark round-mark-tucked'
-                        : 'round-mark'
-                    }
+                    className={[
+                      'round-mark',
+                      tucksRoundNumber(run.text[mark - 1]) && 'round-mark-tucked',
+                      roundClass(run.round, focus) && 'round-mark-shown',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
                     role="img"
                     aria-label={`第 ${run.round} 轮`}
                   >

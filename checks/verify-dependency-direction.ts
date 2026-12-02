@@ -207,7 +207,8 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
       journal: [],
       sender: ['journal'],
       'sync-client': ['api'],
-      history: ['api', 'ui'],
+      // text-round-numbers D5: a history version is looked at as the feed's text is.
+      history: ['api', 'day-text', 'ui'],
       // unread-and-day-page: the initial avatar knows no other module.
       avatar: [],
       // The viewer's local today as a day string, for day links and the sharing calendars'

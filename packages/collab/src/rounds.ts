@@ -130,6 +130,39 @@ export function tucksRoundNumber(char: string | undefined): boolean {
   return char !== undefined && HALF_EMPTY_PUNCTUATION.has(char);
 }
 
+/**
+ * The rounds being looked at (D5): one round under the pointer or a tap, or every round from
+ * the earliest to the latest of a selection. All of them show as `current`.
+ */
+export type RoundFocus = { first: number; last: number };
+
+/** How a round shows under a focus (D5): hidden (null), the focus, or just before or after it. */
+export type RoundRole = 'before' | 'current' | 'after';
+
+/** The focus over the displayed rounds of the characters looked at; null when none has one. */
+export function roundFocus(rounds: Iterable<number | null>): RoundFocus | null {
+  let focus: RoundFocus | null = null;
+  for (const round of rounds) {
+    if (round === null) continue;
+    focus = focus
+      ? { first: Math.min(focus.first, round), last: Math.max(focus.last, round) }
+      : { first: round, last: round };
+  }
+  return focus;
+}
+
+/**
+ * The role of a displayed round under a focus: its passages are tinted by role and show
+ * their numbers; every other round, and every round with no focus, shows nothing (D5).
+ */
+export function roundRole(round: number | null, focus: RoundFocus | null): RoundRole | null {
+  if (round === null || !focus) return null;
+  if (round >= focus.first && round <= focus.last) return 'current';
+  if (round === focus.first - 1) return 'before';
+  if (round === focus.last + 1) return 'after';
+  return null;
+}
+
 /** Characters `[clock, clock + length)` of one clientID and their round key (D4). */
 export type KeyedRange = { client: number; clock: number; length: number; key: number };
 

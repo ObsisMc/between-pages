@@ -105,7 +105,7 @@ async function caretAfter(editor: Locator, text: string) {
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
-test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] both people see the same numbers; a plain click names the round and lights it', async ({
+test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] both people see the same numbers, shown only for the rounds looked at', async ({
   browser,
   browserName,
 }) => {
@@ -143,32 +143,66 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] both people see the
   await synced(mine(a));
   await expect.poll(() => numbers(theirs(b))).toEqual(['1', '2', '1', '1', '2']);
 
-  // A plain click on B's reply names its round and lights every character of it.
+  // Nothing shows until a round is looked at (D5).
+  await expect(theirs(b).locator('.round-mark').first()).toHaveCSS('opacity', '0');
+  await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(0);
+  const tinted = (role: string) =>
+    theirs(b)
+      .locator(`.round-${role}`)
+      .allTextContents()
+      .then((texts) => texts.join(''));
+
+  // A plain click on B's reply names its round, tints it and the round after it, and shows
+  // the numbers of both.
   await theirs(b).locator('.diary-editor [class*="author-slot"]', { hasText: '抱抱！' }).click();
   await expect(theirs(b).locator('.author-info')).toContainText('写于');
   await expect(theirs(b).locator('.author-info')).toContainText('· 第 1 轮');
-  await expect
-    .poll(async () => (await theirs(b).locator('.round-highlight').allTextContents()).join(''))
-    .toBe('早上去公园散步，风很大。抱抱！');
+  await expect.poll(() => tinted('current')).toBe('早上去公园散步，风很大。抱抱！');
+  await expect.poll(() => tinted('after')).toBe('（又去了一次）\n晚上又补了一段。');
+  await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(5);
+  await expect(theirs(b).locator('.round-mark-shown').first()).toHaveCSS('opacity', '1');
   await shot(b, 'rounds-click-names-round');
   await b.keyboard.press('Escape');
-  await expect(theirs(b).locator('.round-highlight')).toHaveCount(0);
+  await b.mouse.move(0, 0);
+  await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(0);
+  await expect(theirs(b).locator('.round-current')).toHaveCount(0);
 
-  // A click on a number does the same for its round.
-  await theirs(b).locator('.round-mark').last().click();
-  await expect(theirs(b).locator('.author-info')).toContainText('· 第 2 轮');
-  await expect(theirs(b).locator('.round-highlight')).not.toHaveCount(0);
-  await b.keyboard.press('Escape');
+  // The box of the words themselves: the piece holding them starts with the line break.
+  const reply = await editorIn(theirs(b)).evaluate((root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent!.indexOf('晚上又补了一段。');
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + '晚上又补了一段。'.length);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x, y, width, height };
+    }
+    return null;
+  });
+  const middle = { x: reply!.x + reply!.width / 2, y: reply!.y + reply!.height / 2 };
 
-  // A drag that selects text, or a double click on a word, lights nothing.
-  const reply = await theirs(b).getByText('晚上又补了一段。').boundingBox();
+  // The mouse over the evening passage looks at its round and the one before it, until it
+  // leaves; it names nothing.
+  await b.mouse.move(middle.x, middle.y);
+  await expect.poll(() => tinted('current')).toBe('（又去了一次）\n晚上又补了一段。');
+  await expect.poll(() => tinted('before')).toBe('早上去公园散步，风很大。抱抱！');
+  await shot(b, 'rounds-hover');
+  await b.mouse.move(0, 0);
+  await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(0);
+
+  // A drag that selects text looks at the rounds selected; only a plain click names one.
   await b.mouse.move(reply!.x + 2, reply!.y + reply!.height / 2);
   await b.mouse.down();
   await b.mouse.move(reply!.x + reply!.width - 2, reply!.y + reply!.height / 2, { steps: 5 });
   await b.mouse.up();
-  await expect(theirs(b).locator('.round-highlight')).toHaveCount(0);
-  await theirs(b).getByText('晚上又补了一段。').dblclick();
-  await expect(theirs(b).locator('.round-highlight')).toHaveCount(0);
+  await b.mouse.move(0, 0);
+  await expect.poll(() => tinted('current')).toBe('（又去了一次）\n晚上又补了一段。');
+  await expect(theirs(b).locator('.author-info')).toContainText('· 第 1 轮');
+  // A double click selects a word: its second press takes back what the first one named.
+  await b.mouse.dblclick(middle.x, middle.y);
+  await expect(theirs(b).locator('.author-info')).toHaveCount(0);
 
   // The feed shows the same numbers, read-only, once the last writing is a history point
   // (before, the feed folds a diary being written).
@@ -188,6 +222,10 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] both people see the
   await b.goto('/days');
   const feed = b.locator(`.feed-diary[data-diary="${diaryId}"]`);
   await expect.poll(() => numbers(feed)).toEqual(['1', '2', '1', '1', '2']);
+  await expect(feed.locator('.round-mark-shown')).toHaveCount(0);
+  await feed.getByText('抱抱！').hover();
+  await expect(feed.locator('.round-mark-shown')).toHaveCount(5);
+  await expect(feed.locator('.round-current', { hasText: '抱抱！' })).toHaveCount(1);
   await shot(b, 'rounds-feed');
 
   // Copying the text takes no numbers: what the editor puts on the clipboard.

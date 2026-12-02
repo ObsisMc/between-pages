@@ -114,8 +114,14 @@ export type DiarySession = {
   ): { client: number; clock: number; author: string; round: number | null } | null;
   /** A character's displayed writing round, or null (text-round-numbers D5). */
   roundOf(client: number, clock: number): number | null;
-  /** Highlights the round of a character, or clears it with null (D5); changes no text. */
+  /** Looks at the round of a tapped character, or stops with null (D5); changes no text. */
   highlightRound(character: { client: number; clock: number } | null): void;
+  /**
+   * Looks at the round of the character under the mouse at a point of the window, or stops
+   * with null (D5). Only a point on a character counts: between lines, past a line's end
+   * and below the text look at nothing.
+   */
+  hoverAt(point: { left: number; top: number } | null): void;
   /** An IME composition is in progress in the editor: a click then shows nothing (D5). */
   composing(): boolean;
   /**
@@ -908,6 +914,27 @@ export function createDiarySession({
     },
     roundOf: (client, clock) => editor?.roundOf(client, clock) ?? null,
     highlightRound: (character) => editor?.highlightRound(character),
+    hoverAt(point) {
+      if (!editor) return;
+      if (!point) return editor.hoverRound(null);
+      const { view } = editor;
+      const pos = view.posAtCoords(point);
+      // The character on either side of the boundary returned whose box holds the point.
+      const index = [pos && pos.pos - 1, pos && pos.pos - 2].find((at) => {
+        if (at === null || at < 0 || at + 2 > view.state.doc.content.size) return false;
+        const start = view.coordsAtPos(at + 1, 1);
+        const end = view.coordsAtPos(at + 2, -1);
+        // Both edges on the point's line, the point between them.
+        return (
+          point.top >= Math.max(start.top, end.top) &&
+          point.top <= Math.min(start.bottom, end.bottom) &&
+          point.left >= start.left &&
+          point.left <= end.right
+        );
+      });
+      const hit = index === undefined || index === null ? null : editor.characterAt(index);
+      editor.hoverRound(hit && { client: hit.client, clock: hit.clock });
+    },
     composing: () => editor?.view.composing ?? false,
     async deleteDrafts(draftIds) {
       for (const draftId of draftIds) await journal?.deleteDraft(draftId);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { stateOf } from '../../test/day-text.ts';
 import { DayText, decodeText, visibleOthers } from './index.ts';
 
@@ -224,6 +224,80 @@ describe('round numbers', () => {
       ['2', '第 2 轮', true],
       ['1', '第 1 轮', true],
     ]);
+  });
+
+  it('[adr:text-round-numbers#9] shows numbers only for the rounds looked at: by mouse, tap or selection', () => {
+    const three = decodeText(
+      stateOf([
+        [1, ME, '早上写的。'],
+        [2, THEM, '中午回的'],
+        [3, ME, '晚上补的。'],
+      ]),
+    );
+    const { container } = render(
+      <DayText
+        runs={three}
+        readerId={ME}
+        authorClass={authorClass}
+        rounds={[
+          { client: 1, clock: 0, length: 5, key: 0 },
+          { client: 2, clock: 0, length: 4, key: 1 },
+          { client: 3, clock: 0, length: 5, key: 2 },
+        ]}
+      />,
+    );
+    const piece = (text: string) =>
+      [...container.querySelectorAll('[data-round]')].find((el) => el.textContent === text)!;
+    const looked = () => ({
+      before: [...container.querySelectorAll('.round-before')].map((el) => el.textContent),
+      current: [...container.querySelectorAll('.round-current')].map((el) => el.textContent),
+      after: [...container.querySelectorAll('.round-after')].map((el) => el.textContent),
+      shown: [...container.querySelectorAll('.round-mark-shown')].map((el) => el.textContent),
+    });
+    const nothing = { before: [], current: [], after: [], shown: [] };
+    expect(container.querySelectorAll('.round-mark')).toHaveLength(3);
+    expect(looked()).toEqual(nothing);
+
+    // The mouse over the middle round: it and the rounds on both sides, with their numbers.
+    fireEvent.pointerMove(piece('中午回的'));
+    expect(looked()).toEqual({
+      before: ['早上写的。'],
+      current: ['中午回的'],
+      after: ['晚上补的。'],
+      shown: ['1', '2', '3'],
+    });
+    fireEvent.pointerLeave(container.querySelector('.day-text')!);
+    expect(looked()).toEqual(nothing);
+
+    // A finger has no hover; a tap stays until a press outside.
+    fireEvent.pointerMove(piece('晚上补的。'), { pointerType: 'touch' });
+    expect(looked()).toEqual(nothing);
+    fireEvent.click(piece('早上写的。'), { detail: 1 });
+    expect(looked()).toEqual({
+      before: [],
+      current: ['早上写的。'],
+      after: ['中午回的'],
+      shown: ['1', '2'],
+    });
+    fireEvent.pointerDown(document.body);
+    expect(looked()).toEqual(nothing);
+
+    // A selection from the first round into the second makes both current.
+    const range = document.createRange();
+    range.setStart(piece('早上写的。').firstChild!, 2);
+    range.setEnd(piece('中午回的').firstChild!, 1);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    act(() => void document.dispatchEvent(new Event('selectionchange')));
+    expect(looked()).toEqual({
+      before: [],
+      current: ['早上写的。', '中午回的'],
+      after: ['晚上补的。'],
+      shown: ['1', '2', '3'],
+    });
+    getSelection()!.removeAllRanges();
+    act(() => void document.dispatchEvent(new Event('selectionchange')));
+    expect(looked()).toEqual(nothing);
   });
 
   it('moves a number back into the empty half of full-width punctuation only', () => {

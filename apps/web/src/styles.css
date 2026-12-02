@@ -21,6 +21,9 @@
   --flash: color-mix(in srgb, var(--accent) 55%, transparent);
   /* Text read during this visit (read-marks-until-leaving D1): the highlighter at half. */
   --highlight-kept: color-mix(in srgb, var(--accent) 19%, transparent);
+  /* The writing rounds just before and after the one looked at (text-round-numbers D5). */
+  --round-before: color-mix(in srgb, #3f7cc0 18%, transparent);
+  --round-after: color-mix(in srgb, #4f9a5c 28%, transparent);
   --font-title:
     'Between Serif', 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
   --font-body:
@@ -45,6 +48,8 @@
     --highlight: color-mix(in srgb, var(--accent) 42%, transparent);
     --flash: color-mix(in srgb, var(--accent) 55%, transparent);
     --highlight-kept: color-mix(in srgb, var(--accent) 21%, transparent);
+    --round-before: color-mix(in srgb, #6fa3e0 26%, transparent);
+    --round-after: color-mix(in srgb, #7cc48a 26%, transparent);
     color-scheme: dark;
   }
 }
@@ -177,44 +182,50 @@
     background-image: linear-gradient(transparent 52%, var(--highlight-kept) 52%);
   }
 
-  /* A passage's writing-round number (text-round-numbers D3, D6): small, grey whoever
-     wrote it, close by the passage's last character; never selected or copied. A press on
-     it lights its round (D5), so it has room enough for a finger only through the text.
-     Raised half a line rather than `super`, so it reads with the text and not above it; the
-     space after it keeps the next passage from running into it. */
+  /* A passage's writing-round number (text-round-numbers D3, D5, D6): small, grey whoever
+     wrote it, above the right of the passage's last character. Out of the flow at its place
+     in the line, so it takes no width: showing or hiding it never moves the text. Hidden
+     until its round is looked at (`round-mark-shown`), and never pressed, selected or
+     copied: a press reaches the text under it. */
   .round-mark {
-    position: relative;
-    margin-left: 0.08em;
-    margin-right: 0.35em;
+    position: absolute;
+    /* Tailwind's base raises every <sup> with `top`; here it would move the number away. */
+    top: auto;
     color: color-mix(in srgb, var(--ink-soft) 85%, var(--ink));
     font-family: var(--font-body);
-    font-size: 0.68em;
+    font-size: 0.62em;
     font-weight: normal;
-    line-height: 0;
-    vertical-align: 0.5em;
-    cursor: pointer;
+    line-height: 1;
+    white-space: nowrap;
+    transform: translate(0.1em, -0.15em);
+    opacity: 0;
+    transition: opacity 180ms ease-out;
+    pointer-events: none;
     user-select: none;
     -webkit-user-select: none;
   }
 
-  /* A word joiner: no line break between the number and the character before it, so a
-     number never starts a line alone. Generated, so a copy never carries it. */
-  .round-mark::before {
-    content: '\2060';
+  .round-mark-shown {
+    opacity: 1;
   }
 
   /* After full-width punctuation, whose right half is empty (`tucksRoundNumber`). */
   .round-mark-tucked {
-    margin-left: -0.3em;
+    transform: translate(-0.55em, -0.15em);
   }
 
-  .round-mark-active {
-    color: var(--accent);
-  }
-
-  /* Every character of the round pressed (D5): a light tint, under any unread mark. */
-  .round-highlight {
+  /* The rounds looked at (D5): the focus light grey, the round before it light blue, the
+     round after it light yellow, a whole line high, under any unread highlighter. */
+  .round-current {
     background-color: color-mix(in srgb, var(--ink-soft) 16%, transparent);
+  }
+
+  .round-before {
+    background-color: var(--round-before);
+  }
+
+  .round-after {
+    background-color: var(--round-after);
   }
 
   /* A number that appears fades in; one that changes fades over the old one, which sits on
@@ -247,6 +258,10 @@
 
   /* Reduced motion switches at once: no fade, and nothing old or gone is drawn. */
   @media (prefers-reduced-motion: reduce) {
+    .round-mark {
+      transition: none;
+    }
+
     .round-mark-enter {
       animation: none;
     }

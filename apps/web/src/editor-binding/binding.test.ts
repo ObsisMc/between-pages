@@ -1089,32 +1089,87 @@ describe('writing rounds', () => {
     expect(numbers(editor)).toEqual(['1', '2']);
   });
 
-  it('[adr:text-round-numbers#8] lights a round until typing, Escape or a press outside', () => {
+  /** The text of the pieces tinted for a role, and the numbers shown, in text order. */
+  const looked = (editor: ReturnType<typeof setup>) => {
+    const tinted = (role: string) =>
+      [...editor.view.dom.querySelectorAll(`.round-${role}`)].map((el) => el.textContent).join('');
+    return {
+      before: tinted('before'),
+      current: tinted('current'),
+      after: tinted('after'),
+      shown: [...editor.view.dom.querySelectorAll('.round-mark-shown')].map(
+        (el) => el.firstChild?.textContent,
+      ),
+    };
+  };
+  const NOTHING = { before: '', current: '', after: '', shown: [] };
+
+  it('[adr:text-round-numbers#9] hides the numbers until a round is looked at, then tints it and the rounds beside it', () => {
+    const editor = alongsideBob(); // 今天很累，抱抱！
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    const alice = { client: clientOf(editor, ALICE), clock: 0 };
+    const bob = { client: clientOf(editor, BOB), clock: 0 };
+    expect(numbers(editor)).toEqual(['1', '2']);
+    expect(looked(editor)).toEqual(NOTHING);
+
+    // A tap on Bob's reply: his round, and Alice's just before it, both with their numbers.
+    editor.binding.highlightRound(bob);
+    expect(looked(editor)).toEqual({
+      before: '今天很累，',
+      current: '抱抱！',
+      after: '',
+      shown: ['1', '2'],
+    });
+    expect(editor.text()).toBe('今天很累，抱抱！');
+
+    // The mouse over Alice's text looks at her round instead, until it leaves.
+    editor.binding.hoverRound(alice);
+    expect(looked(editor)).toEqual({
+      before: '',
+      current: '今天很累，',
+      after: '抱抱！',
+      shown: ['1', '2'],
+    });
+    editor.binding.hoverRound(null);
+    expect(looked(editor).current).toBe('抱抱！');
+
+    // A selection over both rounds makes both current; without it the tap shows again.
+    const range = document.createRange();
+    range.selectNodeContents(editor.view.dom);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+    expect(looked(editor)).toEqual({
+      before: '',
+      current: '今天很累，抱抱！',
+      after: '',
+      shown: ['1', '2'],
+    });
+    getSelection()!.removeAllRanges();
+    document.dispatchEvent(new Event('selectionchange'));
+    expect(looked(editor).current).toBe('抱抱！');
+  });
+
+  it('[adr:text-round-numbers#8] looks at a tapped round until typing, Escape or a press outside', () => {
     const editor = alongsideBob();
     show(editor, { [ALICE]: 0, [BOB]: 1 });
     const bob = { client: clientOf(editor, BOB), clock: 0 };
-    const lit = () =>
-      [...editor.view.dom.querySelectorAll('.round-highlight')].map((el) => el.textContent);
-    const active = () =>
-      [...editor.view.dom.querySelectorAll('.round-mark-active')].map((el) => el.textContent);
 
     editor.binding.highlightRound(bob);
-    expect(lit()).toEqual(['抱抱！']);
-    expect(active()).toEqual(['2']);
+    expect(looked(editor).current).toBe('抱抱！');
     expect(editor.binding.roundOf(bob.client, 1)).toBe(2);
-    expect(editor.text()).toBe('今天很累，抱抱！');
 
     editor.select(0);
     editor.type('嗯');
-    expect(lit()).toEqual([]);
+    expect(looked(editor)).toEqual(NOTHING);
 
     editor.binding.highlightRound(bob);
     editor.press('Escape');
-    expect(lit()).toEqual([]);
+    expect(looked(editor)).toEqual(NOTHING);
 
     editor.binding.highlightRound(bob);
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    expect(lit()).toEqual([]);
+    expect(looked(editor)).toEqual(NOTHING);
   });
 
   it('[adr:text-round-numbers#9] shows the first numbers at once and fades later changes', () => {

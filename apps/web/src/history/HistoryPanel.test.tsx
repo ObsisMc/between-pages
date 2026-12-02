@@ -161,6 +161,13 @@ describe('HistoryPreview', () => {
     expect(first.previousSibling?.textContent).toBe('早上写的');
     expect(first.nextSibling?.textContent).toBe('\n');
     expect(screen.getAllByRole('img').map((el) => el.textContent)).toEqual(['1', '2']);
+    // Hidden until a round is looked at, as in the feed (D5): the mouse over the evening's.
+    const shown = () =>
+      [...document.querySelectorAll('.round-mark-shown')].map((el) => el.textContent);
+    expect(shown()).toEqual([]);
+    fireEvent.pointerMove(screen.getByText('晚上写的'));
+    expect(shown()).toEqual(['1', '2']);
+    expect(screen.getByText('晚上写的').classList.contains('round-current')).toBe(true);
   });
 
   it('says a version cannot be read instead of showing another', async () => {
