@@ -180,10 +180,12 @@
   /* A passage's writing-round number (text-round-numbers D3, D6): small, grey whoever
      wrote it, close by the passage's last character; never selected or copied. A press on
      it lights its round (D5), so it has room enough for a finger only through the text.
-     Raised half a line rather than `super`, so it reads with the text and not above it. */
+     Raised half a line rather than `super`, so it reads with the text and not above it; the
+     space after it keeps the next passage from running into it. */
   .round-mark {
     position: relative;
     margin-left: 0.08em;
+    margin-right: 0.35em;
     color: color-mix(in srgb, var(--ink-soft) 85%, var(--ink));
     font-family: var(--font-body);
     font-size: 0.68em;
@@ -203,7 +205,7 @@
 
   /* After full-width punctuation, whose right half is empty (`tucksRoundNumber`). */
   .round-mark-tucked {
-    margin-left: -0.42em;
+    margin-left: -0.3em;
   }
 
   .round-mark-active {
