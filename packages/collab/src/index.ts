@@ -15,6 +15,7 @@ export {
   keyRuns,
   numberRounds,
   roundMarks,
+  tucksRoundNumber,
   type KeyedPiece,
   type KeyedRange,
   type NumberedRun,

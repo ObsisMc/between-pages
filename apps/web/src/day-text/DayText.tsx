@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState, type Ref } from 'react';
-import { keyRuns, numberRounds, type KeyedRange } from '@between-pages/collab';
+import { keyRuns, numberRounds, tucksRoundNumber, type KeyedRange } from '@between-pages/collab';
 import type { TextRun } from './decode.ts';
 import { MarginBars } from './margin-bars.tsx';
 import './day-text.css';
@@ -130,9 +130,13 @@ export function DayText({
               {number !== undefined && (
                 <sup
                   key={`${to}:${number}`}
-                  className={
-                    initial.get(to) === number ? 'round-mark' : 'round-mark round-mark-enter'
-                  }
+                  className={[
+                    'round-mark',
+                    initial.get(to) !== number && 'round-mark-enter',
+                    tucksRoundNumber(run.text[to - run.index - 1]) && 'round-mark-tucked',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                   role="img"
                   aria-label={`第 ${number} 轮`}
                 >

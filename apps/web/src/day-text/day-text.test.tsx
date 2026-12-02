@@ -226,6 +226,26 @@ describe('round numbers', () => {
     ]);
   });
 
+  it('moves a number back into the empty half of full-width punctuation only', () => {
+    const { container } = render(
+      <DayText
+        runs={runs}
+        readerId={ME}
+        authorClass={authorClass}
+        rounds={[
+          { client: 1, clock: 0, length: 8, key: 0 },
+          { client: 2, clock: 0, length: 2, key: 4 },
+        ]}
+      />,
+    );
+    // After "。" it moves back; after "抱" it keeps its gap.
+    expect(
+      [...container.querySelectorAll('.round-mark')].map((el) =>
+        el.classList.contains('round-mark-tucked'),
+      ),
+    ).toEqual([true, false]);
+  });
+
   it('[adr:text-round-numbers#11] shows no numbers without the server’s keys or with one round', () => {
     const { container, rerender } = render(
       <DayText runs={runs} readerId={ME} authorClass={authorClass} />,

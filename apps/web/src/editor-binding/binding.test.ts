@@ -1059,6 +1059,12 @@ describe('writing rounds', () => {
     expect(first.getAttribute('aria-label')).toBe('第 1 轮');
     expect(first.previousSibling?.textContent).toBe('今天很累，');
     expect(editor.text()).toBe('今天很累，抱抱！');
+    // Both passages end in full-width punctuation, so both numbers move back into it.
+    expect(
+      [...editor.view.dom.querySelectorAll('.round-mark')].map((el) =>
+        el.classList.contains('round-mark-tucked'),
+      ),
+    ).toEqual([true, true]);
 
     show(editor, { [ALICE]: 0, [BOB]: 0 });
     expect(numbers(editor)).toEqual([]);

@@ -117,6 +117,19 @@ export function roundMarks(
   return marks;
 }
 
+/**
+ * Full-width punctuation drawn in the left half of its square in Chinese fonts: a round
+ * number after one of these moves back into the empty right half, so it sits by the text
+ * (text-round-numbers D3; Ray 2026-12-02). Quotation marks are left out: their width
+ * depends on the font, so moving back could cover them.
+ */
+const HALF_EMPTY_PUNCTUATION = new Set('。，、；：！？）】」』》〉〕〗］｝');
+
+/** Whether a round number after `char` moves back into its empty right half. */
+export function tucksRoundNumber(char: string | undefined): boolean {
+  return char !== undefined && HALF_EMPTY_PUNCTUATION.has(char);
+}
+
 /** Characters `[clock, clock + length)` of one clientID and their round key (D4). */
 export type KeyedRange = { client: number; clock: number; length: number; key: number };
 

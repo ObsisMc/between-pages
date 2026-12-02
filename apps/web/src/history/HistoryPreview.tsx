@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { roundMarks } from '@between-pages/collab';
+import { roundMarks, tucksRoundNumber } from '@between-pages/collab';
 import type { ResponseOf } from '@between-pages/contracts';
 import { ApiError, callApi } from '../api/client.ts';
 import { Button } from '../ui/index.ts';
@@ -80,7 +80,15 @@ export function HistoryPreview({
               ) : (
                 <>
                   {run.text.slice(0, mark)}
-                  <sup className="round-mark" role="img" aria-label={`第 ${run.round} 轮`}>
+                  <sup
+                    className={
+                      tucksRoundNumber(run.text[mark - 1])
+                        ? 'round-mark round-mark-tucked'
+                        : 'round-mark'
+                    }
+                    role="img"
+                    aria-label={`第 ${run.round} 轮`}
+                  >
                     {run.round}
                   </sup>
                   {run.text.slice(mark)}

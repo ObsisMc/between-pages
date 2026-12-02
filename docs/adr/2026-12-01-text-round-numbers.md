@@ -187,6 +187,7 @@
 
 - 实现（2026-12-01，未合并，等 Ray 在开发环境验收）：#133 `packages/collab` 的 `rounds` 子模块（`groupRounds`、`numberRounds`、`roundMarks`，网页用的 `keyRuns`）；#134 服务端 `rounds` 服务、`store` 的 `roundSources`，契约里打开、共享、`synced`、`commit` 与历史版本的可选字段；#135 网页的编辑器、连续读与历史预览里的序号、点字与整轮高亮。
 - 实现中对规则的读法（不改上面的决策）：D2 第 2 类按"共享期间提交的、写下过字的操作"计，只删字的操作不参与分轮；D3 的小修改在全文开头或结尾只有一侧有邻居，那一侧是同一作者就算小修改（例如后来补的句号）；判定小修改后先把它们去掉，再把相邻的同一作者、同一轮的片段并成一段，连着几处小修改也不拆段；D5 双击的第二下撤回第一下点出的高亮和那一行；输入法组字开始时不画组字位置上的那个序号，组字结束后再画（Chromium 在不可编辑的上标旁组字会把拼音留成正文）。
+- 开发环境检查后的排版（Ray 2026-12-02，不改上面的决策）：D3 第 4 点的上标在段末是全角标点（`。，、；：！？`和右括号）时往回收进标点右半边的空白，不再隔开半个字；位置从 `super` 降到半行高、颜色略深；上标和前一个字之间不断行，不会单独出现在行首。判断在 `packages/collab` 的 `tucksRoundNumber`，编辑器、连续读和历史预览共用。
 - 测试：不变量 4–6 在 `packages/collab/src/rounds.test.ts`；1–3、7、12 在 `apps/api/src/app.rounds.db.test.ts`（真实 PG）；11 在 `packages/contracts/src/sync.test.ts`；8–10 在 `apps/web/src/editor-binding/binding.test.ts`、`day-text.test.tsx` 与 `e2e/rounds.spec.ts`（Chromium、WebKit；输入法只在 Chromium 用 CDP 模拟）。
 - 待 Ray 手动验收：开发环境里两人用一篇真实写法的日记（含穿插评论、隔天补写、改错字）看到的序号相同，且符合 D1、D3 的例子；编辑时是否保留整轮浅色底（未解决的问题）；iPhone PWA 上点字能看到轮次、编辑不受影响。
 

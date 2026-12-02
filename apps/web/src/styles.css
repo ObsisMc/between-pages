@@ -178,20 +178,32 @@
   }
 
   /* A passage's writing-round number (text-round-numbers D3, D6): small, grey whoever
-     wrote it, after the passage's last character; never selected or copied. A press on it
-     lights its round (D5), so it has room enough for a finger only through the text. */
+     wrote it, close by the passage's last character; never selected or copied. A press on
+     it lights its round (D5), so it has room enough for a finger only through the text.
+     Raised half a line rather than `super`, so it reads with the text and not above it. */
   .round-mark {
     position: relative;
-    margin-left: 0.1em;
-    color: var(--ink-soft);
+    margin-left: 0.08em;
+    color: color-mix(in srgb, var(--ink-soft) 85%, var(--ink));
     font-family: var(--font-body);
-    font-size: 0.62em;
+    font-size: 0.68em;
     font-weight: normal;
     line-height: 0;
-    vertical-align: super;
+    vertical-align: 0.5em;
     cursor: pointer;
     user-select: none;
     -webkit-user-select: none;
+  }
+
+  /* A word joiner: no line break between the number and the character before it, so a
+     number never starts a line alone. Generated, so a copy never carries it. */
+  .round-mark::before {
+    content: '\2060';
+  }
+
+  /* After full-width punctuation, whose right half is empty (`tucksRoundNumber`). */
+  .round-mark-tucked {
+    margin-left: -0.42em;
   }
 
   .round-mark-active {

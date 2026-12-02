@@ -4,6 +4,7 @@ import {
   createDiaryDoc,
   keyRuns,
   numberRounds,
+  tucksRoundNumber,
   type ClientBindings,
   type KeyedRange,
 } from '@between-pages/collab';
@@ -358,7 +359,13 @@ export function createEditorBinding(
           until: now + ROUND_FADE_MS,
         });
       if (!hidden && from + mark !== composingAt)
-        out.push(numberWidget(from + mark, passage.key, round, at, round === lit, now));
+        out.push(
+          numberWidget(from + mark, passage.key, round, at, {
+            lit: round === lit,
+            tucked: tucksRoundNumber(piece.text[mark - 1]),
+            now,
+          }),
+        );
     });
     if (shownNumbers)
       for (const [key, gone] of shownNumbers)
@@ -368,9 +375,11 @@ export function createEditorBinding(
         )
           leaving.push({ ...gone, until: now + ROUND_FADE_MS });
     leaving = leaving.filter((gone) => gone.until > now);
+    const text = leaving.length ? runs.map((run) => run.text).join('') : '';
     for (const gone of leaving) {
       const at = indexOfCharacter(runs, gone.client, gone.clock);
-      if (at !== null && at + 2 !== composingAt) out.push(leavingWidget(at + 2, gone.round));
+      if (at !== null && at + 2 !== composingAt)
+        out.push(leavingWidget(at + 2, gone.round, tucksRoundNumber(text[at])));
     }
     shownNumbers = shown;
     for (const [key, fade] of fading) if (fade.until <= now) fading.delete(key);
@@ -388,15 +397,14 @@ export function createEditorBinding(
     passage: string,
     round: number,
     at: { client: number; clock: number },
-    lit: boolean,
-    now: number,
+    { lit, tucked, now }: { lit: boolean; tucked: boolean; now: number },
   ): Decoration {
     const fade = fading.get(passage);
     const entering = fade && fade.until > now;
     return Decoration.widget(
       pos,
       () => {
-        const sup = roundElement(round, lit);
+        const sup = roundElement(round, lit, tucked);
         sup.dataset.client = String(at.client);
         sup.dataset.clock = String(at.clock);
         if (entering) {
@@ -412,21 +420,26 @@ export function createEditorBinding(
         return sup;
       },
       // After the caret: text typed at a passage's end goes before its number.
-      { key: `round:${passage}:${round}:${lit}`, side: 1, ignoreSelection: true, marks: [] },
+      {
+        key: `round:${passage}:${round}:${lit}:${tucked}`,
+        side: 1,
+        ignoreSelection: true,
+        marks: [],
+      },
     );
   }
 
   /** A number that went, fading out where it was. */
-  function leavingWidget(pos: number, round: number): Decoration {
+  function leavingWidget(pos: number, round: number, tucked: boolean): Decoration {
     return Decoration.widget(
       pos,
       () => {
-        const sup = roundElement(round, false);
+        const sup = roundElement(round, false, tucked);
         sup.classList.add('round-mark-leave');
         sup.setAttribute('aria-hidden', 'true');
         return sup;
       },
-      { key: `round-leaving:${pos}:${round}`, side: 1, ignoreSelection: true, marks: [] },
+      { key: `round-leaving:${pos}:${round}:${tucked}`, side: 1, ignoreSelection: true, marks: [] },
     );
   }
 
@@ -1025,9 +1038,11 @@ function read(doc: Node) {
 type ShownNumber = { round: number; client: number; clock: number };
 
 /** A round number: grey, not selectable or copied, named "第 N 轮" for screen readers (D6). */
-function roundElement(round: number, lit: boolean): HTMLElement {
+function roundElement(round: number, lit: boolean, tucked: boolean): HTMLElement {
   const sup = document.createElement('sup');
-  sup.className = lit ? 'round-mark round-mark-active' : 'round-mark';
+  sup.className = ['round-mark', lit && 'round-mark-active', tucked && 'round-mark-tucked']
+    .filter(Boolean)
+    .join(' ');
   sup.contentEditable = 'false';
   sup.setAttribute('role', 'img');
   sup.setAttribute('aria-label', `第 ${round} 轮`);
