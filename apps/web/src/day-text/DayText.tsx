@@ -1,8 +1,9 @@
-import { Fragment, useMemo, useRef, useState, type RefObject } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { keyRuns, numberRounds, tucksRoundNumber, type KeyedRange } from '@between-pages/collab';
 import type { TextRun } from './decode.ts';
 import { MarginBars } from './margin-bars.tsx';
 import { roundClass, useRoundFocus } from './round-focus.ts';
+import { RoundStepLabel } from './RoundStepLabel.tsx';
 import './day-text.css';
 
 /** A passage by text index, `[from, to)`, sorted and disjoint. */
@@ -93,9 +94,11 @@ const markedOf = (unread: readonly Passage[], kept: readonly Passage[]): Marked[
  * clock; the other person's also `data-other`, which is what `visibleOthers` measures for
  * the read tracker. With `rounds`, the server's keys, each passage ends in its writing-round
  * number (text-round-numbers D3, D5, D6): hidden until its round is looked at
- * (`useRoundFocus`: a selection, the mouse over it or a tap), when the rounds looked at and
- * the ones just before and after are tinted and show their numbers; not selectable, named
- * "第 N 轮", fading in when it changes after the first render. No editor, session or socket.
+ * (`useRoundFocus`: a drag, the wheel after a click, a selection, the mouse over it or a
+ * tap), when only the rounds looked at are tinted and show their numbers; not selectable,
+ * named "第 N 轮", fading in when it changes after the first render. A drag or the wheel
+ * shows where it stands above the text (`RoundStepLabel`); `onRoundStep` hears each use,
+ * `onRoundCount` how many rounds the text shows. No editor, session or socket.
  */
 export function DayText({
   runs,
@@ -105,6 +108,8 @@ export function DayText({
   kept = [],
   rounds,
   rootRef,
+  onRoundStep,
+  onRoundCount,
 }: {
   runs: readonly TextRun[];
   readerId: string;
@@ -116,6 +121,8 @@ export function DayText({
   /** The server's round keys of the visible text; none shows no numbers. */
   rounds?: readonly KeyedRange[] | undefined;
   rootRef?: RefObject<HTMLDivElement | null>;
+  onRoundStep?: (() => void) | undefined;
+  onRoundCount?: ((count: number) => void) | undefined;
 }) {
   const { numbers, spans } = useMemo(
     () => (rounds ? roundLayout(runs, rounds) : NO_ROUNDS),
@@ -128,9 +135,12 @@ export function DayText({
   );
   const own = useRef<HTMLDivElement | null>(null);
   const root = rootRef ?? own;
-  const { focus, handlers } = useRoundFocus(root);
+  const { focus, label, handlers } = useRoundFocus(root, onRoundStep);
+  const count = Math.max(0, ...spans.map((span) => span.round));
+  useEffect(() => onRoundCount?.(count), [onRoundCount, count]);
   return (
     <>
+      <RoundStepLabel label={label} />
       <MarginBars />
       <div className="day-text" ref={root} {...handlers}>
         {segmentsOf(runs, markedOf(unread, kept), cuts).map(({ run, from, to, mark }) => {

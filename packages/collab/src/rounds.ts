@@ -131,13 +131,10 @@ export function tucksRoundNumber(char: string | undefined): boolean {
 }
 
 /**
- * The rounds being looked at (D5): one round under the pointer or a tap, or every round from
- * the earliest to the latest of a selection. All of them show as `current`.
+ * The rounds being looked at (D5): one round under the pointer, a tap, a drag or the wheel,
+ * or every round from the earliest to the latest of a selection.
  */
 export type RoundFocus = { first: number; last: number };
-
-/** How a round shows under a focus (D5): hidden (null), the focus, or just before or after it. */
-export type RoundRole = 'before' | 'current' | 'after';
 
 /** The focus over the displayed rounds of the characters looked at; null when none has one. */
 export function roundFocus(rounds: Iterable<number | null>): RoundFocus | null {
@@ -152,15 +149,179 @@ export function roundFocus(rounds: Iterable<number | null>): RoundFocus | null {
 }
 
 /**
- * The role of a displayed round under a focus: its passages are tinted by role and show
+ * Whether a displayed round is looked at under a focus: its passages are tinted and show
  * their numbers; every other round, and every round with no focus, shows nothing (D5).
  */
-export function roundRole(round: number | null, focus: RoundFocus | null): RoundRole | null {
-  if (round === null || !focus) return null;
-  if (round >= focus.first && round <= focus.last) return 'current';
-  if (round === focus.first - 1) return 'before';
-  if (round === focus.last + 1) return 'after';
+export function inRoundFocus(round: number | null, focus: RoundFocus | null): boolean {
+  return round !== null && focus !== null && round >= focus.first && round <= focus.last;
+}
+
+/**
+ * The round a drag starting on a character looks at first (D5): the character's own, else
+ * that of the nearest numbered character before it, else after it. `rounds` are displayed
+ * rounds in text order, `index` the character's place among them.
+ */
+export function nearestRound(rounds: readonly (number | null)[], index: number): number | null {
+  for (let i = Math.min(index, rounds.length - 1); i >= 0; i--)
+    if (rounds[i] !== null) return rounds[i]!;
+  for (let i = index + 1; i < rounds.length; i++) if (rounds[i] !== null) return rounds[i]!;
   return null;
+}
+
+/** A vertical extent, as `getBoundingClientRect` gives it. */
+export type Extent = { top: number; bottom: number };
+
+/**
+ * Which passage of a stepped-to round to scroll to (D5 位置提示): none while any of them
+ * shows in `view`, else the one closest to it; null for none.
+ */
+export function passageToReveal(passages: readonly Extent[], view: Extent): number | null {
+  let best: { index: number; distance: number } | null = null;
+  for (const [index, { top, bottom }] of passages.entries()) {
+    if (bottom > view.top && top < view.bottom) return null;
+    const distance = top >= view.bottom ? top - view.bottom : view.top - bottom;
+    if (!best || distance < best.distance) best = { index, distance };
+  }
+  return best?.index ?? null;
+}
+
+/** A pointer or finger position in CSS pixels, and its event's time in milliseconds. */
+export type StepPoint = { x: number; y: number; time: number };
+
+/** A wheel event as `WheelEvent` gives it, its time in milliseconds. */
+export type StepWheel = {
+  deltaX: number;
+  deltaY: number;
+  /** 0 pixels, 1 lines, 2 pages. */
+  deltaMode: number;
+  ctrlKey: boolean;
+  time: number;
+};
+
+/**
+ * How far a finger or the mouse moves, in CSS pixels, before it counts as moved: a touch
+ * moved this far sideways is a drag, a mouse moved this far from its click lets the wheel
+ * scroll again (D5).
+ */
+export const ROUND_MOVE = 8;
+/** A finger held still this long is the system's long press, which a drag leaves alone. */
+export const ROUND_HOLD_MS = 500;
+/** A touch starting this close to the screen's left edge is the browser's back gesture. */
+export const ROUND_EDGE = 20;
+/** The drag distance per round is the text's width over the rounds, within these bounds. */
+const DRAG_STEP_MIN = 24;
+const DRAG_STEP_MAX = 44;
+/**
+ * Wheel events closer together than this, one way, are one run: a trackpad swipe with its
+ * inertia, or a mouse wheel's notches. Browsers do not mark inertia (WebKit bug 150020).
+ */
+const WHEEL_PAUSE_MS = 150;
+/** A pixel delta at least this large is a mouse wheel's notch, not a trackpad's slide. */
+const WHEEL_NOTCH = 40;
+
+/**
+ * The gestures that step through the rounds (D5), as decisions over positions and times:
+ * the caller listens to the events, finds the rounds under them and draws what it is told.
+ * One per text.
+ */
+export type RoundSteps = {
+  /**
+   * A plain click looked at `round` of `count` at `point`: while the mouse stays within
+   * `ROUND_MOVE` of it the wheel steps rounds. A click on no round, or a text of fewer
+   * than two rounds, leaves the wheel to scroll.
+   */
+  clicked(point: { x: number; y: number } | null, round: number | null, count: number): void;
+  /** The mouse moved: true when it went past `ROUND_MOVE` now, so the wheel scrolls again. */
+  moved(point: { x: number; y: number }): boolean;
+  /** Whether the wheel steps rounds now (a click looked at one, the mouse still there). */
+  holding(): boolean;
+  /**
+   * A wheel event over the text, with the round the click looks at now (null when that
+   * ended) and how many there are: null lets it scroll; else the round to look at, which is
+   * the same one between the notches of one run and at the first or last round, and the
+   * event is cancelled. One notch, or one run of small pixel deltas, is one round; down is
+   * later. Pinch zoom (`ctrlKey`) and sideways swipes are left to the browser.
+   */
+  wheel(event: StepWheel, current: number | null, count: number): number | null;
+  /**
+   * A finger touched a character whose round, or nearest one (`nearestRound`), is `round`,
+   * of `count` rounds on text `width` pixels wide; null when it touched no text.
+   */
+  touchStart(point: StepPoint, round: number | null, count: number, width: number): void;
+  /**
+   * The finger moved: the round dragged to once it went `ROUND_MOVE` sideways (more than
+   * down or up) within `ROUND_HOLD_MS`, and the event is cancelled; null while undecided or
+   * when it is not a drag (scrolling, the long press, the back gesture), left alone.
+   */
+  touchMove(point: StepPoint): number | null;
+  /** The touch ended, the system took it over, or a selection appeared: true if a drag ended. */
+  touchEnd(): boolean;
+};
+
+export function createRoundSteps(): RoundSteps {
+  let click: { x: number; y: number } | null = null;
+  let run = { time: -Infinity, sign: 0, notches: false };
+  type Touch = { start: StepPoint; round: number; count: number; step: number };
+  let touch: (Touch & { dragging: boolean }) | null = null;
+  const clamp = (round: number, count: number) => Math.min(count, Math.max(1, round));
+
+  /** −1, 0 or 1: how many rounds an event steps, by the run it belongs to. */
+  function steps({ deltaY, deltaMode, time }: StepWheel): number {
+    const sign = Math.sign(deltaY);
+    const fresh = time - run.time > WHEEL_PAUSE_MS || sign !== run.sign;
+    // Lines or pages: a mouse wheel's notch each (Firefox).
+    const notch = deltaMode !== 0 || Math.abs(deltaY) >= WHEEL_NOTCH;
+    run = { time, sign, notches: fresh ? notch : run.notches };
+    return fresh || (run.notches && notch) ? sign : 0;
+  }
+
+  return {
+    clicked(point, round, count) {
+      click = point && round !== null && count > 1 ? point : null;
+    },
+    moved({ x, y }) {
+      if (!click || Math.hypot(x - click.x, y - click.y) <= ROUND_MOVE) return false;
+      click = null;
+      return true;
+    },
+    holding: () => click !== null,
+    wheel(event, current, count) {
+      if (!click || current === null || count < 2 || event.ctrlKey) return null;
+      if (event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return null;
+      return clamp(current + steps(event), count);
+    },
+    touchStart(start, round, count, width) {
+      touch =
+        round !== null && count > 1 && start.x >= ROUND_EDGE
+          ? {
+              start,
+              round,
+              count,
+              step: Math.min(DRAG_STEP_MAX, Math.max(DRAG_STEP_MIN, width / count)),
+              dragging: false,
+            }
+          : null;
+    },
+    touchMove({ x, y, time }) {
+      if (!touch) return null;
+      const dx = x - touch.start.x;
+      const dy = y - touch.start.y;
+      if (!touch.dragging) {
+        const sideways = Math.abs(dx) >= ROUND_MOVE && Math.abs(dx) > Math.abs(dy);
+        if (time - touch.start.time > ROUND_HOLD_MS || (!sideways && Math.abs(dy) >= ROUND_MOVE))
+          touch = null;
+        if (!touch || !sideways) return null;
+        touch.dragging = true;
+      }
+      // Leftwards is later, so the newest round is where the finger goes on reading.
+      return clamp(touch.round + Math.trunc(-dx / touch.step), touch.count);
+    },
+    touchEnd() {
+      const dragging = touch?.dragging ?? false;
+      touch = null;
+      return dragging;
+    },
+  };
 }
 
 /** Characters `[clock, clock + length)` of one clientID and their round key (D4). */

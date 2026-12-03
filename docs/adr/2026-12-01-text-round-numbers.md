@@ -213,10 +213,11 @@
 
 ## 验证
 
-- 实现（2026-12-01，未合并，等 Ray 在开发环境验收）：#133 `packages/collab` 的 `rounds` 子模块（`groupRounds`、`numberRounds`、`roundMarks`，网页用的 `keyRuns`）；#134 服务端 `rounds` 服务、`store` 的 `roundSources`，契约里打开、共享、`synced`、`commit` 与历史版本的可选字段；#135 网页的编辑器、连续读与历史预览里的序号，目前是 2026-12-02 的做法（悬停、选中与轻点时用三种底色显示当前和前后一轮）；2026-12-03 改定的 D5（一次一轮、手机横拖与电脑点字后滚轮换轮、位置提示与第一次的提示）尚未实现。
+- 实现（2026-12-01，未合并，等 Ray 在开发环境验收）：#133 `packages/collab` 的 `rounds` 子模块（`groupRounds`、`numberRounds`、`roundMarks`，网页用的 `keyRuns`）；#134 服务端 `rounds` 服务、`store` 的 `roundSources`，契约里打开、共享、`synced`、`commit` 与历史版本的可选字段；#135 网页的编辑器、连续读与历史预览里的序号，按 2026-12-03 改定的 D5：一次只用浅灰底标被看的轮，手机横拖、电脑点字后滚轮换轮，位置提示与第一次的提示（2026-12-03）。
 - 实现中对规则的读法（不改上面的决策）：D2 第 2 类按"共享期间提交的、写下过字的操作"计，只删字的操作不参与分轮；D3 的小修改在全文开头或结尾只有一侧有邻居，那一侧是同一作者就算小修改（例如后来补的句号）；判定小修改后先把它们去掉，再把相邻的同一作者、同一轮的片段并成一段，连着几处小修改也不拆段；D5 双击的第二下撤回第一下点出的高亮和那一行；输入法组字开始时不画组字位置上的那个序号，组字结束后再画（Chromium 在不可编辑的上标旁组字会把拼音留成正文）。
-- 开发环境检查后的排版（Ray 2026-12-02，不改上面的决策）：序号绝对定位在段末字的右上方，不占宽度，所以显示和隐藏都不挪动正文；段末是全角标点（`。，、；：！？`和右括号）时往左收进标点右半边的空白。判断在 `packages/collab` 的 `tucksRoundNumber`，被看的轮在 `roundFocus`、`roundRole`，编辑器、连续读和历史预览共用。编辑器里自己正在编辑时选区以 ProseMirror 的选区为准，不在 `selectionchange` 里派发事务，免得浏览器选区被重置。
-- 测试：不变量 4–6 在 `packages/collab/src/rounds.test.ts`；1–3、7、12 在 `apps/api/src/app.rounds.db.test.ts`（真实 PG）；11 在 `packages/contracts/src/sync.test.ts`；8–10 在 `apps/web/src/editor-binding/binding.test.ts`、`day-text.test.tsx` 与 `e2e/rounds.spec.ts`（Chromium、WebKit；输入法只在 Chromium 用 CDP 模拟）。
+- D5 的实现细节（2026-12-03，不改上面的决策）：横拖、滚轮的判定是 `packages/collab` 的 `createRoundSteps`（只收位置和事件时间，网页的编辑器和只读视图各自监听事件后调用它），从哪一轮开始是 `nearestRound`，要不要滚到被看的轮是 `passageToReveal`。滚轮：像素量 40 以上、或按行按页计量的事件每个算一格；更小的事件连续到达、同一方向、间隔不超过 150 毫秒算同一次划动。位置提示贴在日记正文可见部分顶端（`position: sticky`），滚轮换轮时在最后一次换轮后 1.2 秒淡出，横拖时松手淡出；被看的轮整轮都不在可见区域时用 `scrollIntoView({ block: 'nearest' })` 滚到最近的一段。点字那一行在换到别的轮时用 `visibility: hidden` 隐藏，保留位置，正文不挪动。第一次的提示每次打开有多轮的日记都显示在页面上第一篇有多轮的日记下方（日期页和连续读，不含历史预览），直到用过一次横拖或滚轮换轮，或点"关闭提示"；判断触屏用 `(pointer: coarse)`。
+- 开发环境检查后的排版（Ray 2026-12-02，不改上面的决策）：序号绝对定位在段末字的右上方，不占宽度，所以显示和隐藏都不挪动正文；段末是全角标点（`。，、；：！？`和右括号）时往左收进标点右半边的空白。判断在 `packages/collab` 的 `tucksRoundNumber`，被看的轮在 `roundFocus`、`inRoundFocus`，编辑器、连续读和历史预览共用。编辑器里自己正在编辑时选区以 ProseMirror 的选区为准，不在 `selectionchange` 里派发事务，免得浏览器选区被重置。
+- 测试：不变量 4–6 在 `packages/collab/src/rounds.test.ts`；1–3、7、12 在 `apps/api/src/app.rounds.db.test.ts`（真实 PG）；11 在 `packages/contracts/src/sync.test.ts`；8–10 在 `apps/web/src/editor-binding/binding.test.ts`、`day-text.test.tsx` 与 `e2e/rounds.spec.ts`（Chromium、WebKit；输入法和横拖只在 Chromium 用 CDP 模拟）；9–10 的手势判定还在 `packages/collab/src/rounds.test.ts`。
 - 待 Ray 手动验收：开发环境里两人用一篇真实写法的日记（含穿插评论、隔天补写、改错字）看到的序号相同，且符合 D1、D3 的例子；D5 的各种操作一次只亮一轮，移开、松手或按 Esc 后都消失，正文不挪动；iPhone PWA 上按住一段字横拖能一轮一轮看、竖着滑照常滚动、按住不动仍能选字和移动光标、轻点仍是编辑、Safari 里从左边缘右划仍是返回；电脑上点字后鼠标不动，鼠标滚轮一格换一轮、Mac 触控板一次划动（连同惯性）只换一轮，动一下鼠标后滚轮照常滚页面。
 
 ## 补充信息

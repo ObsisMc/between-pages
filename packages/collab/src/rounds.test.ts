@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ROUND_EDGE,
   ROUND_GAP,
+  ROUND_HOLD_MS,
+  createRoundSteps,
   groupRounds,
+  inRoundFocus,
   keyRuns,
+  nearestRound,
   numberRounds,
+  passageToReveal,
   roundFocus,
   roundMarks,
-  roundRole,
   type RoundRun,
+  type StepWheel,
 } from './rounds.ts';
 
 const MIN = 60_000;
@@ -181,32 +187,174 @@ describe('keyRuns', () => {
   });
 });
 
-describe('roundFocus and roundRole', () => {
-  const roles = (focus: ReturnType<typeof roundFocus>) =>
-    [1, 2, 3, 4, 5, 6].map((round) => roundRole(round, focus));
+describe('roundFocus and inRoundFocus', () => {
+  const looked = (focus: ReturnType<typeof roundFocus>) =>
+    [1, 2, 3, 4, 5].filter((round) => inRoundFocus(round, focus));
 
-  it('[adr:text-round-numbers#9] shows the round looked at and the one just before and after it', () => {
-    expect(roles(roundFocus([3]))).toEqual([null, 'before', 'current', 'after', null, null]);
-    // The first and last rounds have no neighbour on one side.
-    expect(roles(roundFocus([1]))).toEqual(['current', 'after', null, null, null, null]);
-    expect(roles(roundFocus([6]))).toEqual([null, null, null, null, 'before', 'current']);
+  it('[adr:text-round-numbers#9] looks at one round only, never its neighbours', () => {
+    expect(looked(roundFocus([3]))).toEqual([3]);
+    expect(looked(roundFocus([1]))).toEqual([1]);
   });
 
-  it('[adr:text-round-numbers#9] makes every round of a selection current, from the earliest to the latest', () => {
+  it('[adr:text-round-numbers#9] looks at every round of a selection, from the earliest to the latest', () => {
     // A selection over rounds 4, unnumbered small edits and 2 covers 3 between them too.
-    expect(roles(roundFocus([4, null, 2, 4]))).toEqual([
-      'before',
-      'current',
-      'current',
-      'current',
-      'after',
-      null,
+    expect(looked(roundFocus([4, null, 2, 4]))).toEqual([2, 3, 4]);
+  });
+
+  it('[adr:text-round-numbers#9] looks at nothing without a numbered round', () => {
+    expect(roundFocus([null, null])).toBeNull();
+    expect(looked(null)).toEqual([]);
+    expect(inRoundFocus(null, roundFocus([2]))).toBe(false);
+  });
+});
+
+describe('nearestRound', () => {
+  it('takes the character’s round, else the nearest numbered one before it, else after it', () => {
+    const rounds = [null, 2, null, null, 1, null];
+    expect(nearestRound(rounds, 1)).toBe(2);
+    expect(nearestRound(rounds, 3)).toBe(2);
+    expect(nearestRound(rounds, 5)).toBe(1);
+    expect(nearestRound(rounds, 0)).toBe(2);
+    expect(nearestRound([null, null], 1)).toBeNull();
+  });
+});
+
+describe('passageToReveal', () => {
+  const view = { top: 100, bottom: 500 };
+
+  it('scrolls nowhere while any passage of the round shows, even in part', () => {
+    expect(
+      passageToReveal(
+        [
+          { top: 600, bottom: 640 },
+          { top: 480, bottom: 520 },
+        ],
+        view,
+      ),
+    ).toBe(null);
+    expect(passageToReveal([], view)).toBeNull();
+  });
+
+  it('picks the passage closest to the view when all are off it', () => {
+    const passages = [
+      { top: 0, bottom: 20 },
+      { top: 560, bottom: 600 },
+      { top: 900, bottom: 960 },
+    ];
+    expect(passageToReveal(passages, view)).toBe(1);
+    expect(passageToReveal(passages.slice(0, 1), view)).toBe(0);
+  });
+});
+
+describe('createRoundSteps', () => {
+  const wheel = (time: number, deltaY: number, more: Partial<StepWheel> = {}): StepWheel => ({
+    deltaX: 0,
+    deltaY,
+    deltaMode: 0,
+    ctrlKey: false,
+    time,
+    ...more,
+  });
+  /** A clicked text of four rounds, the click on round 2; feeds events and follows the round. */
+  const clickedOn = (round = 2) => {
+    const steps = createRoundSteps();
+    steps.clicked({ x: 100, y: 100 }, round, 4);
+    let current = round;
+    const feed = (...events: StepWheel[]) =>
+      events.map((event) => {
+        const next = steps.wheel(event, current, 4);
+        if (next !== null) current = next;
+        return next;
+      });
+    return { steps, feed };
+  };
+
+  it('[adr:text-round-numbers#10] steps one round per mouse wheel notch, down to later, and stops at the ends', () => {
+    const { feed } = clickedOn();
+    // Notches of a spun wheel come close together; each one counts.
+    expect(feed(wheel(0, 100), wheel(30, 100), wheel(60, 100))).toEqual([3, 4, 4]);
+    expect(feed(wheel(500, -100), wheel(800, -100), wheel(1100, -100), wheel(1400, -100))).toEqual([
+      3, 2, 1, 1,
+    ]);
+    // Lines or pages (Firefox): one notch each, however small.
+    expect(feed(wheel(2000, 3, { deltaMode: 1 }), wheel(2010, 3, { deltaMode: 1 }))).toEqual([
+      2, 3,
     ]);
   });
 
-  it('[adr:text-round-numbers#9] shows nothing without a numbered round in view', () => {
-    expect(roundFocus([null, null])).toBeNull();
-    expect(roles(null)).toEqual([null, null, null, null, null, null]);
-    expect(roundRole(null, roundFocus([2]))).toBeNull();
+  it('[adr:text-round-numbers#10] steps one round per trackpad swipe, its inertia included', () => {
+    const { feed } = clickedOn();
+    // A swipe that speeds up and its inertia tailing off, 16 ms apart, then a pause.
+    const swipe = (from: number, sign: number) =>
+      [2, 6, 18, 60, 120, 80, 30, 12, 4, 1].map((delta, i) => wheel(from + i * 16, sign * delta));
+    expect(feed(...swipe(0, 1)).filter((r) => r !== 2)).toEqual([3, 3, 3, 3, 3, 3, 3, 3, 3, 3]);
+    expect(feed(...swipe(1000, 1)).at(-1)).toBe(4);
+    // Turning back without a pause is a new swipe.
+    expect(feed(wheel(1200, -5), wheel(1216, -9)).at(-1)).toBe(3);
+  });
+
+  it('[adr:text-round-numbers#10] lets the wheel scroll once the mouse moves away, without a round, or for zoom and sideways swipes', () => {
+    const { steps, feed } = clickedOn();
+    expect(steps.moved({ x: 105, y: 104 })).toBe(false);
+    expect(feed(wheel(0, 100, { ctrlKey: true }), wheel(500, 2, { deltaX: 30 }))).toEqual([
+      null,
+      null,
+    ]);
+    expect(steps.wheel(wheel(1000, 100), null, 4)).toBeNull();
+    expect(steps.holding()).toBe(true);
+    expect(steps.moved({ x: 109, y: 100 })).toBe(true);
+    expect(steps.holding()).toBe(false);
+    expect(steps.moved({ x: 200, y: 100 })).toBe(false);
+    expect(feed(wheel(2000, 100))).toEqual([null]);
+
+    // A click on no round, or on a text of one round, never holds the wheel.
+    steps.clicked({ x: 0, y: 0 }, null, 4);
+    expect(steps.holding()).toBe(false);
+    steps.clicked({ x: 0, y: 0 }, 1, 1);
+    expect(steps.holding()).toBe(false);
+  });
+
+  /** A finger on round 2 of 4, on text 400 px wide (a step of 44 px), at (200, 300). */
+  const touched = (x = 200) => {
+    const steps = createRoundSteps();
+    steps.touchStart({ x, y: 300, time: 0 }, 2, 4, 400);
+    return steps;
+  };
+
+  it('[adr:text-round-numbers#10] drags sideways through the rounds, left to later, a step each 24–44 px', () => {
+    const steps = touched();
+    expect(steps.touchMove({ x: 196, y: 301, time: 50 })).toBeNull();
+    expect(steps.touchMove({ x: 190, y: 302, time: 80 })).toBe(2);
+    expect(steps.touchMove({ x: 150, y: 330, time: 200 })).toBe(3);
+    expect(steps.touchMove({ x: 100, y: 330, time: 300 })).toBe(4);
+    expect(steps.touchMove({ x: 0, y: 330, time: 400 })).toBe(4);
+    expect(steps.touchMove({ x: 280, y: 330, time: 500 })).toBe(1);
+    expect(steps.touchEnd()).toBe(true);
+    expect(steps.touchMove({ x: 100, y: 330, time: 600 })).toBeNull();
+
+    // Narrow text with many rounds steps every 24 px.
+    const narrow = createRoundSteps();
+    narrow.touchStart({ x: 200, y: 0, time: 0 }, 1, 20, 300);
+    expect(narrow.touchMove({ x: 152, y: 0, time: 10 })).toBe(3);
+  });
+
+  it('[adr:text-round-numbers#10] leaves scrolling, the long press and the back gesture alone', () => {
+    // Down first: a scroll, even if it turns sideways later.
+    const scroll = touched();
+    expect(scroll.touchMove({ x: 198, y: 290, time: 30 })).toBeNull();
+    expect(scroll.touchMove({ x: 120, y: 285, time: 60 })).toBeNull();
+    expect(scroll.touchEnd()).toBe(false);
+    // Held still past the long press: the system's selection or magnifier.
+    const held = touched();
+    expect(held.touchMove({ x: 150, y: 300, time: ROUND_HOLD_MS + 1 })).toBeNull();
+    // From the left edge: the browser's back gesture.
+    const edge = touched(ROUND_EDGE - 1);
+    expect(edge.touchMove({ x: 100, y: 300, time: 30 })).toBeNull();
+    // Off the text, or a text of one round.
+    const off = createRoundSteps();
+    off.touchStart({ x: 200, y: 300, time: 0 }, null, 4, 400);
+    expect(off.touchMove({ x: 100, y: 300, time: 30 })).toBeNull();
+    off.touchStart({ x: 200, y: 300, time: 0 }, 1, 1, 400);
+    expect(off.touchMove({ x: 100, y: 300, time: 30 })).toBeNull();
   });
 });

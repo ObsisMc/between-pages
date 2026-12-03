@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { roundMarks, tucksRoundNumber } from '@between-pages/collab';
 import type { ResponseOf } from '@between-pages/contracts';
 import { ApiError, callApi } from '../api/client.ts';
-import { roundClass, useRoundFocus } from '../day-text/index.ts';
+import { RoundStepLabel, roundClass, useRoundFocus } from '../day-text/index.ts';
 import { Button } from '../ui/index.ts';
 import { fullLabel } from './format.ts';
 
@@ -14,7 +14,8 @@ type Version = ResponseOf<'historyVersion'>;
  * (ADR-0006 §8). There is no way to restore it; copying and pasting it back is new input.
  * Each passage ends in the writing-round number the server gave its runs (text-round-numbers
  * D4, D6), placed by the same `roundMarks` as the live text, not selectable, hidden until
- * its round is looked at as in the feed (`useRoundFocus`, D5).
+ * its round is looked at as in the feed (`useRoundFocus`, D5), with the feed's drag, wheel
+ * and label.
  */
 export function HistoryPreview({
   diaryId,
@@ -52,7 +53,7 @@ export function HistoryPreview({
   }, [diaryId, publicId]);
 
   const text = useRef<HTMLDivElement | null>(null);
-  const { focus, handlers } = useRoundFocus(text);
+  const { focus, label, handlers } = useRoundFocus(text);
 
   const shown = loaded?.publicId === publicId ? loaded : undefined;
   return (
@@ -76,13 +77,16 @@ export function HistoryPreview({
           {shown.failed}
         </p>
       )}
-      {shown?.version && (
-        <div
-          ref={text}
-          className="history-text py-4 text-[1.0625rem] leading-[1.9] whitespace-pre-wrap text-ink"
-          {...handlers}
-        >
-          {numberedRuns(shown.version.runs).map(({ run, mark }, i) => (
+      <RoundStepLabel label={label} />
+      {/* Rendered before the version comes, so its gestures listen from the start. */}
+      <div
+        ref={text}
+        hidden={!shown?.version}
+        className="history-text py-4 text-[1.0625rem] leading-[1.9] whitespace-pre-wrap text-ink"
+        {...handlers}
+      >
+        {shown?.version &&
+          numberedRuns(shown.version.runs).map(({ run, mark }, i) => (
             <span
               key={i}
               className={[
@@ -116,8 +120,7 @@ export function HistoryPreview({
               )}
             </span>
           ))}
-        </div>
-      )}
+      </div>
     </section>
   );
 }

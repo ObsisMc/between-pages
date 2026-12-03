@@ -1,11 +1,14 @@
 import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { History } from 'lucide-react';
+import { ROUND_HOLD_MS } from '@between-pages/collab';
 import type { ResponseOf } from '@between-pages/contracts';
 import { callApi } from '../api/client.ts';
 import type { ReadMarks } from '../read-tracker/index.ts';
+import { RoundHint } from '../day-feed/index.ts';
 import { HistoryPanel, HistoryPreview, type HistoryPointView } from '../history/index.ts';
 import { Button, cn } from '../ui/index.ts';
 import { DraftList } from './DraftList.tsx';
+import { useRoundSteps } from './round-steps.ts';
 import { ScrollBox } from './scroll-box.ts';
 import {
   createDiarySession,
@@ -28,9 +31,6 @@ export type BlockReport = { state: DiaryState; hasText: boolean; previewing: boo
 type Preview = { point: HistoryPointView; remoteChanges: number; scrollY: number };
 /** Who wrote a clicked character and when (TIME-03). */
 type Origin = { name: string; at: string; adjusted: boolean; round: number | null };
-
-/** A press held this long is a long press, which selects text rather than asking (D5). */
-const LONG_PRESS_MS = 500;
 
 const writtenText = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -172,6 +172,7 @@ export function DiaryBlock({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const scrollBox = useContext(ScrollBox);
+  const steps = useRoundSteps(place, session);
 
   useEffect(() => {
     if (!place.current) return;
@@ -226,7 +227,8 @@ export function DiaryBlock({
   // character's writing round (text-round-numbers D5); the name comes from the space. Only a
   // plain click: a drag, a double click, a long press or a composition leaves the selection
   // and the IME alone and shows nothing. The mouse over a character looks at its round too,
-  // without asking the server; a finger has no hover.
+  // without asking the server; a finger has no hover. A click on a round lets the wheel step
+  // from it while the mouse stays there (`useRoundSteps`).
   const pressedAt = useRef<number | null>(null);
   /** Counts clicks, so an answer that comes after a later click is dropped. */
   const clicks = useRef(0);
@@ -234,6 +236,7 @@ export function DiaryBlock({
     const pressed = pressedAt.current;
     pressedAt.current = null;
     const click = ++clicks.current;
+    steps.clicked(null, null);
     if (page || !session.current) return;
     // The second click of a double click takes back what its first one lit.
     if (event.detail > 1) {
@@ -241,7 +244,7 @@ export function DiaryBlock({
       return setOrigin(null);
     }
     const plain =
-      (pressed === null || performance.now() - pressed < LONG_PRESS_MS) &&
+      (pressed === null || performance.now() - pressed < ROUND_HOLD_MS) &&
       (window.getSelection()?.isCollapsed ?? true) &&
       !session.current.composing();
     if (!plain) return;
@@ -249,6 +252,7 @@ export function DiaryBlock({
     session.current.highlightRound(hit);
     if (!hit) return setOrigin(null);
     const round = session.current.roundOf(hit.client, hit.clock);
+    steps.clicked({ x: event.clientX, y: event.clientY }, round);
     try {
       const info = await callApi('character', {
         params: { diaryId, clientId: hit.client, clock: hit.clock },
@@ -351,7 +355,15 @@ export function DiaryBlock({
         </p>
       )}
       {origin && (
-        <p className="author-info mt-3 text-sm text-ink-soft" role="status">
+        <p
+          className={cn(
+            'author-info mt-3 text-sm text-ink-soft',
+            // It names the clicked character: hidden while the wheel looks at another round,
+            // its place kept so the text stays where it is (D5).
+            steps.stepped !== null && steps.stepped !== origin.round && 'invisible',
+          )}
+          role="status"
+        >
           {origin.name} 写于 {origin.at}
           {origin.round !== null && ` · 第 ${origin.round} 轮`}
           {origin.adjusted && '（设备时间不准，按服务器收到的时间）'}
@@ -394,18 +406,30 @@ export function DiaryBlock({
           onClose={closePreview}
         />
       )}
+      {open && preview === null && steps.label && (
+        <div className="round-step-anchor" aria-hidden={!steps.label.shown}>
+          <p className={cn('round-step-label', steps.label.shown && 'round-step-label-shown')}>
+            第 {steps.label.round} 轮 / 共 {steps.label.count}
+          </p>
+        </div>
+      )}
       <div
         ref={place}
         className="diary-editor mt-2"
         hidden={!open || preview !== null}
         onPointerDown={() => (pressedAt.current = performance.now())}
         onPointerMove={(event) => {
-          if (event.pointerType !== 'touch')
-            session.current?.hoverAt({ left: event.clientX, top: event.clientY });
+          if (event.pointerType === 'touch') return;
+          session.current?.hoverAt({ left: event.clientX, top: event.clientY });
+          steps.moved({ x: event.clientX, y: event.clientY });
         }}
-        onPointerLeave={() => session.current?.hoverAt(null)}
+        onPointerLeave={() => {
+          session.current?.hoverAt(null);
+          steps.left();
+        }}
         onClick={(event) => void showOrigin(event)}
       />
+      {open && preview === null && <RoundHint rounds={state.rounds} />}
       {state && (
         <DraftList
           drafts={state.drafts}

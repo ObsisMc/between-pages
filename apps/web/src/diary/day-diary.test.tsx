@@ -306,6 +306,33 @@ describe('a shared diary', () => {
     expect(FakeSocket.all).toHaveLength(0);
   });
 
+  it('[adr:text-round-numbers#9] hints once how to step through a diary of more than one round', async () => {
+    const doc = createDiaryDoc();
+    doc.clientID = BOB_CLIENT;
+    doc.getText(BODY).insert(0, '早上写的一段。晚上又写一段。');
+    const response = sharedResponse('frozen')();
+    const { diary } = (await response.json()) as { diary: object };
+    openShared('frozen', {
+      [`GET /api/diaries/${DIARY}/shares/${EPOCH}`]: () =>
+        Response.json({
+          diary: {
+            ...diary,
+            state: Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64'),
+            rounds: [
+              { client: BOB_CLIENT, clock: 0, length: 7, key: 0 },
+              { client: BOB_CLIENT, clock: 7, length: 7, key: 1 },
+            ],
+          },
+        }),
+    });
+    const editor = await screen.findByRole('textbox');
+    await waitFor(() => expect(editor.querySelectorAll('.round-mark')).toHaveLength(2));
+    expect(await screen.findByText('点一个字后滚动滚轮，看前后写的')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: '关闭提示' }));
+    expect(screen.queryByText('点一个字后滚动滚轮，看前后写的')).toBeNull();
+    localStorage.clear();
+  });
+
   it('says the owner can read what the partner saved in a live share', async () => {
     openShared('live');
     await waitFor(async () => expect((await status()).textContent).toBe('已同步 · 对方可以看到'));

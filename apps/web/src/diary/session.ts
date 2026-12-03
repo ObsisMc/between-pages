@@ -65,6 +65,8 @@ export type DiaryState = {
   reopened?: string;
   /** "只看我的文字" is on: the other person's text is hidden and nothing can be edited. */
   ownOnly: boolean;
+  /** How many writing rounds the text shows, 0 for none (text-round-numbers D5). */
+  rounds: number;
   /** The diary's date, once the server has answered. */
   diaryDate?: string;
   /**
@@ -122,6 +124,19 @@ export type DiarySession = {
    * and below the text look at nothing.
    */
   hoverAt(point: { left: number; top: number } | null): void;
+  /**
+   * The round a drag from a point of the window starts at (D5): that of the character
+   * under it, else of the nearest numbered one; null off the text or without numbers.
+   */
+  roundUnder(point: { left: number; top: number }): number | null;
+  /** How many rounds the text shows, 0 for none. */
+  roundCount(): number;
+  /** The round the click looks at now, null when none (D5 点字后滚轮). */
+  clickedRound(): number | null;
+  /** Moves the click to another round, `held` while the mouse is still (D5). */
+  stepRound(round: number, held: boolean): void;
+  /** Looks at a dragged round, or stops with null (D5 横拖). */
+  dragRound(round: number | null): void;
   /** An IME composition is in progress in the editor: a click then shows nothing (D5). */
   composing(): boolean;
   /**
@@ -209,6 +224,7 @@ export function createDiarySession({
   let state: DiaryState = {
     phase: 'opening',
     ownOnly: false,
+    rounds: 0,
     unstored: 0,
     storeFailed: false,
     drafts: [],
@@ -302,6 +318,7 @@ export function createDiarySession({
         void store();
       },
       onRefuse: (reason) => set({ refusal: { reason, count: (state.refusal?.count ?? 0) + 1 } }),
+      onRoundCount: (rounds) => set({ rounds }),
     });
     if (state.ownOnly) editor.setOwnTextOnly(true);
     showMarks(editor);
@@ -916,25 +933,17 @@ export function createDiarySession({
     highlightRound: (character) => editor?.highlightRound(character),
     hoverAt(point) {
       if (!editor) return;
-      if (!point) return editor.hoverRound(null);
-      const { view } = editor;
-      const pos = view.posAtCoords(point);
-      // The character on either side of the boundary returned whose box holds the point.
-      const index = [pos && pos.pos - 1, pos && pos.pos - 2].find((at) => {
-        if (at === null || at < 0 || at + 2 > view.state.doc.content.size) return false;
-        const start = view.coordsAtPos(at + 1, 1);
-        const end = view.coordsAtPos(at + 2, -1);
-        // Both edges on the point's line, the point between them.
-        return (
-          point.top >= Math.max(start.top, end.top) &&
-          point.top <= Math.min(start.bottom, end.bottom) &&
-          point.left >= start.left &&
-          point.left <= end.right
-        );
-      });
-      const hit = index === undefined || index === null ? null : editor.characterAt(index);
+      const hit = point && characterUnder(editor, point);
       editor.hoverRound(hit && { client: hit.client, clock: hit.clock });
     },
+    roundUnder(point) {
+      const hit = editor && characterUnder(editor, point);
+      return hit ? editor!.roundNear(hit.client, hit.clock) : null;
+    },
+    roundCount: () => editor?.roundCount() ?? 0,
+    clickedRound: () => editor?.clickedRound() ?? null,
+    stepRound: (round, held) => editor?.stepRound(round, held),
+    dragRound: (round) => editor?.dragRound(round),
     composing: () => editor?.view.composing ?? false,
     async deleteDrafts(draftIds) {
       for (const draftId of draftIds) await journal?.deleteDraft(draftId);
@@ -958,4 +967,27 @@ export function createDiarySession({
       journal?.close();
     },
   };
+}
+
+/**
+ * The character whose box holds a point of the window: between lines, past a line's end
+ * and below the text there is none.
+ */
+function characterUnder(editor: EditorBinding, point: { left: number; top: number }) {
+  const { view } = editor;
+  const pos = view.posAtCoords(point);
+  // The character on either side of the boundary returned whose box holds the point.
+  const index = [pos && pos.pos - 1, pos && pos.pos - 2].find((at) => {
+    if (at === null || at < 0 || at + 2 > view.state.doc.content.size) return false;
+    const start = view.coordsAtPos(at + 1, 1);
+    const end = view.coordsAtPos(at + 2, -1);
+    // Both edges on the point's line, the point between them.
+    return (
+      point.top >= Math.max(start.top, end.top) &&
+      point.top <= Math.min(start.bottom, end.bottom) &&
+      point.left >= start.left &&
+      point.left <= end.right
+    );
+  });
+  return index === undefined || index === null ? null : editor.characterAt(index);
 }

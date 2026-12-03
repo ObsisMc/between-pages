@@ -2,10 +2,11 @@ import {
   BODY,
   authorRuns,
   createDiaryDoc,
+  inRoundFocus,
   keyRuns,
+  nearestRound,
   numberRounds,
   roundFocus,
-  roundRole,
   tucksRoundNumber,
   type ClientBindings,
   type KeyedRange,
@@ -64,6 +65,8 @@ export type EditorBindingOptions = {
   /** Called synchronously for every operation, in order; nothing else records it. */
   onOperation: (operation: EditorOperation) => void;
   onRefuse: (refusal: Refusal) => void;
+  /** How many rounds the text shows changed (0 for none), as numbers are drawn (D5). */
+  onRoundCount?: (count: number) => void;
 };
 
 export type EditorBinding = {
@@ -129,22 +132,40 @@ export type EditorBinding = {
    * each passage, numbered by `numberRounds` over the whole text from `keys`, read again on
    * every change (call again to redraw when only the keys changed), also while "只看我的文字"
    * hides the other person's (their numbers hidden with it). Each is drawn hidden and shows
-   * only while its round is looked at (D5): a selection inside this editor, else the
-   * character `hoverRound` gave, else the one `highlightRound` gave; the rounds looked at
-   * are tinted `round-current`, the one just before `round-before`, the one just after
-   * `round-after`, and the numbers of all three show (`round-mark-shown`), fading in and
-   * out. A number that changes fades over (`ROUND_FADE_MS`); redraws during an IME
-   * composition do not move. Null shows none. Widgets only: no text, undo or copy.
+   * only while its round is looked at (D5), first of these: the round `dragRound` gave, the
+   * one `stepRound` gave while held, a selection inside this editor, the character
+   * `hoverRound` gave, the click (`highlightRound`, or the round `stepRound` moved it to).
+   * Only the rounds looked at show: tinted `round-current`, their numbers shown
+   * (`round-mark-shown`), fading in and out. A number that changes fades over
+   * (`ROUND_FADE_MS`); redraws during an IME composition do not move. Null shows none.
+   * Widgets only: no text, undo or copy.
    */
   showRounds(keys: RoundKeys | null): void;
   /** The displayed round of a character, or null (a small edit, unknown, or one round). */
   roundOf(client: number, clock: number): number | null;
+  /**
+   * The round a drag from a character starts at (D5): its own, else the nearest numbered
+   * character's before it, else after it; null without numbers.
+   */
+  roundNear(client: number, clock: number): number | null;
+  /** How many rounds the text shows, 0 when it shows none. */
+  roundCount(): number;
   /**
    * Looks at the round of a tapped character until cleared with null (D5): typing or
    * deleting here, Escape and a press outside the editor clear it too. Changes no text and
    * moves neither caret nor focus.
    */
   highlightRound(character: { client: number; clock: number } | null): void;
+  /** The round the click looks at now, stepped or not; null when none (D5). */
+  clickedRound(): number | null;
+  /**
+   * Moves the click to another round (D5 点字后滚轮), cleared with it; `held` while the
+   * mouse has not moved since the click, which puts it before a selection and the hover.
+   * Nothing without a click.
+   */
+  stepRound(round: number, held: boolean): void;
+  /** Looks at a dragged round before anything else, or stops with null (D5 横拖). */
+  dragRound(round: number | null): void;
   /**
    * Looks at the round of the character under the mouse, or stops with null (D5). Typing or
    * deleting here and Escape stop it until it is given again. Redraws only when the round
@@ -203,7 +224,7 @@ type Composition = { start: Node; steps: Step[]; deferred: Transform };
  */
 export function createEditorBinding(
   place: HTMLElement,
-  { userId, authorClass, onCaret, onOperation, onRefuse }: EditorBindingOptions,
+  { userId, authorClass, onCaret, onOperation, onRefuse, onRoundCount }: EditorBindingOptions,
 ): EditorBinding {
   const doc = createDiaryDoc();
   const text = doc.getText(BODY);
@@ -228,6 +249,10 @@ export function createEditorBinding(
   let roundKeys: RoundKeys | null = null;
   /** The character tapped, whose round is looked at (D5). */
   let highlighted: { client: number; clock: number } | null = null;
+  /** The round the wheel moved the click to, and whether the mouse is still there (D5). */
+  let stepped: { round: number; held: boolean } | null = null;
+  /** The round a finger drags to (D5). */
+  let dragged: number | null = null;
   /** The character under the mouse, whose round is looked at (D5). */
   let hovered: { client: number; clock: number } | null = null;
   /**
@@ -241,6 +266,8 @@ export function createEditorBinding(
   let focus: RoundFocus | null = null;
   /** Each character's displayed round as last drawn, as pieces in text order. */
   let numbered: { client: number; clock: number; length: number; round: number | null }[] = [];
+  /** How many rounds were last drawn. */
+  let roundCount = 0;
   /** Numbers last drawn, by passage (its first character); null before the first. */
   let shownNumbers: Map<string, ShownNumber> | null = null;
   /** Numbers that appeared or changed, until their fade ends: what each was before. */
@@ -258,6 +285,7 @@ export function createEditorBinding(
     const origin = transaction.origin;
     if (origin === LOCAL || origin === undoManager) {
       highlighted = null;
+      stepped = null;
       hovered = null;
       const before = read(mirror());
       changes = changesOf(event.delta, before);
@@ -367,6 +395,7 @@ export function createEditorBinding(
       length: piece.text.length,
       round: rounds[i]!.round,
     }));
+    countRounds();
     focus = focusNow();
     const now = performance.now();
     const shown = new Map<string, ShownNumber>();
@@ -381,8 +410,8 @@ export function createEditorBinding(
       const hidden = ownOnly && piece.author !== userId;
       if (passage?.author !== piece.author || passage.round !== round)
         passage = { key: `${piece.client}:${piece.clock}`, author: piece.author, round };
-      const role = roundRole(round, focus);
-      if (role && !hidden) out.push(Decoration.inline(from, index + 1, { class: `round-${role}` }));
+      if (inRoundFocus(round, focus) && !hidden)
+        out.push(Decoration.inline(from, index + 1, { class: 'round-current' }));
       if (mark === null) return;
       const at = { client: piece.client, clock: piece.clock + mark - 1 };
       shown.set(passage.key, { round, ...at });
@@ -435,7 +464,7 @@ export function createEditorBinding(
     return Decoration.widget(
       pos,
       () => {
-        const sup = roundElement(round, tucked, roundRole(round, focus) !== null);
+        const sup = roundElement(round, tucked, inRoundFocus(round, focus));
         if (entering) {
           sup.classList.add('round-mark-enter');
           if (fade.from !== null) {
@@ -463,7 +492,7 @@ export function createEditorBinding(
     return Decoration.widget(
       pos,
       () => {
-        const sup = roundElement(round, tucked, roundRole(round, focus) !== null);
+        const sup = roundElement(round, tucked, inRoundFocus(round, focus));
         sup.classList.add('round-mark-leave');
         sup.setAttribute('aria-hidden', 'true');
         return sup;
@@ -473,14 +502,22 @@ export function createEditorBinding(
   }
 
   /**
-   * The rounds looked at now (D5): those of a selection inside this editor, else the round
-   * of the character under the mouse, else of the one tapped.
+   * The rounds looked at now (D5), first of: the round dragged to, the round the wheel
+   * stepped to while the mouse is still, those of a selection inside this editor, the round
+   * of the character under the mouse, the click's.
    */
   function focusNow(): RoundFocus | null {
+    if (dragged !== null) return roundFocus([dragged]);
+    if (stepped?.held) return roundFocus([stepped.round]);
     const range = ownsSelection() ? stateSelected : selected;
     if (range) return roundFocus(roundsIn(range));
-    const at = hovered ?? highlighted;
-    return at && roundFocus([roundAt(at.client, at.clock)]);
+    if (hovered) return roundFocus([roundAt(hovered.client, hovered.clock)]);
+    return roundFocus([clicked()]);
+  }
+
+  /** The round the click looks at: where the wheel moved it, else the tapped character's. */
+  function clicked(): number | null {
+    return stepped?.round ?? (highlighted && roundAt(highlighted.client, highlighted.clock));
   }
 
   /** The displayed rounds of the characters at text indices `[from, to)`, from the last draw. */
@@ -508,10 +545,15 @@ export function createEditorBinding(
   /** Shows the numbers of the rounds looked at; their widgets stay, so they fade (D6). */
   function showFocusedNumbers() {
     for (const mark of view.dom.querySelectorAll<HTMLElement>('.round-mark'))
-      mark.classList.toggle(
-        'round-mark-shown',
-        roundRole(Number(mark.dataset.round), focus) !== null,
-      );
+      mark.classList.toggle('round-mark-shown', inRoundFocus(Number(mark.dataset.round), focus));
+  }
+
+  /** Counts the rounds of the last draw, telling `onRoundCount` when it changed. */
+  function countRounds() {
+    const count = Math.max(0, ...numbered.map((piece) => piece.round ?? 0));
+    if (count === roundCount) return;
+    roundCount = count;
+    onRoundCount?.(count);
   }
 
   /** The displayed round of a character, from the last draw. */
@@ -558,6 +600,7 @@ export function createEditorBinding(
     handleKeyDown: (_view, event) => {
       if (event.key === 'Escape' && (highlighted || hovered)) {
         highlighted = null;
+        stepped = null;
         hovered = null;
         refocus();
         return false;
@@ -674,6 +717,7 @@ export function createEditorBinding(
   function pressOutside(event: Event) {
     if (!highlighted || view.dom.contains(event.target as globalThis.Node | null)) return;
     highlighted = null;
+    stepped = null;
     refocus();
   }
   document.addEventListener('pointerdown', pressOutside, true);
@@ -1074,12 +1118,39 @@ export function createEditorBinding(
       // The first numbers come with the text, without a fade (D6).
       if (!roundKeys) shownNumbers = null;
       roundKeys = keys;
-      if (!keys) numbered = [];
+      if (!keys) {
+        numbered = [];
+        countRounds();
+      }
       view.dispatch(view.state.tr.setMeta(MIRROR, true));
     },
     roundOf: roundAt,
+    roundNear(client, clock) {
+      const at = numbered.findIndex(
+        (piece) =>
+          piece.client === client && piece.clock <= clock && clock < piece.clock + piece.length,
+      );
+      return at < 0
+        ? null
+        : nearestRound(
+            numbered.map((piece) => piece.round),
+            at,
+          );
+    },
+    roundCount: () => roundCount,
     highlightRound(character) {
       highlighted = character;
+      stepped = null;
+      refocus();
+    },
+    clickedRound: clicked,
+    stepRound(round, held) {
+      if (!highlighted) return;
+      stepped = { round, held };
+      refocus();
+    },
+    dragRound(round) {
+      dragged = round;
       refocus();
     },
     hoverRound(character) {

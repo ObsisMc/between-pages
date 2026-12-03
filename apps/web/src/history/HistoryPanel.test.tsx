@@ -166,7 +166,7 @@ describe('HistoryPreview', () => {
       [...document.querySelectorAll('.round-mark-shown')].map((el) => el.textContent);
     expect(shown()).toEqual([]);
     fireEvent.pointerMove(screen.getByText('晚上写的'));
-    expect(shown()).toEqual(['1', '2']);
+    expect(shown()).toEqual(['2']);
     expect(screen.getByText('晚上写的').classList.contains('round-current')).toBe(true);
   });
 

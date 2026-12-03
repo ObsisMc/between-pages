@@ -21,9 +21,6 @@
   --flash: color-mix(in srgb, var(--accent) 55%, transparent);
   /* Text read during this visit (read-marks-until-leaving D1): the highlighter at half. */
   --highlight-kept: color-mix(in srgb, var(--accent) 19%, transparent);
-  /* The writing rounds just before and after the one looked at (text-round-numbers D5). */
-  --round-before: color-mix(in srgb, #3f7cc0 18%, transparent);
-  --round-after: color-mix(in srgb, #4f9a5c 28%, transparent);
   --font-title:
     'Between Serif', 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
   --font-body:
@@ -48,8 +45,6 @@
     --highlight: color-mix(in srgb, var(--accent) 42%, transparent);
     --flash: color-mix(in srgb, var(--accent) 55%, transparent);
     --highlight-kept: color-mix(in srgb, var(--accent) 21%, transparent);
-    --round-before: color-mix(in srgb, #6fa3e0 26%, transparent);
-    --round-after: color-mix(in srgb, #7cc48a 26%, transparent);
     color-scheme: dark;
   }
 }
@@ -214,18 +209,48 @@
     transform: translate(-0.55em, -0.15em);
   }
 
-  /* The rounds looked at (D5): the focus light grey, the round before it light blue, the
-     round after it light yellow, a whole line high, under any unread highlighter. */
+  /* The rounds looked at (D5): one light grey, a whole line high, under any unread
+     highlighter; no other round is marked. */
   .round-current {
     background-color: color-mix(in srgb, var(--ink-soft) 16%, transparent);
   }
 
-  .round-before {
-    background-color: var(--round-before);
+  /* Where a drag or the wheel stands, "第 2 轮 / 共 4" (D5 位置提示): it sticks to the top
+     of the text's visible part, `--round-step-top` below the top of what scrolls it, and
+     takes no height, so it never moves the text. */
+  .round-step-anchor {
+    position: sticky;
+    top: var(--round-step-top, 0.5rem);
+    z-index: 20;
+    height: 0;
   }
 
-  .round-after {
-    background-color: var(--round-after);
+  .round-step-label {
+    position: absolute;
+    left: 50%;
+    width: max-content;
+    transform: translateX(-50%);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--paper);
+    padding: 0.1rem 0.7rem;
+    color: var(--ink-soft);
+    font-family: var(--font-body);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    opacity: 0;
+    transition: opacity 180ms ease-out;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .round-step-label-shown {
+    opacity: 1;
+  }
+
+  .round-hint-close:hover {
+    background: var(--line);
   }
 
   /* A number that appears fades in; one that changes fades over the old one, which sits on
@@ -258,7 +283,8 @@
 
   /* Reduced motion switches at once: no fade, and nothing old or gone is drawn. */
   @media (prefers-reduced-motion: reduce) {
-    .round-mark {
+    .round-mark,
+    .round-step-label {
       transition: none;
     }
 

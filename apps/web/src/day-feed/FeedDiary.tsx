@@ -9,6 +9,7 @@ import {
   type ReadMarks,
 } from '../read-tracker/index.ts';
 import { needsText, type DiaryRef, type LoadedVersion, type Side } from './model.ts';
+import { RoundHint, roundStepsUsed } from './RoundHint.tsx';
 
 type Loaded = LoadedVersion & { runs: TextRun[]; rounds: RoundRange[] | undefined };
 
@@ -40,7 +41,9 @@ function readState({ diaryId, epochId }: DiaryRef) {
  * coverage gives the unread passages, and `onUnread` hears whether any is left (undefined
  * until both text and coverage are known, and when this unmounts). What it reads goes to
  * `marks`, the diary page's record of the visit, and the text that record keeps is drawn
- * light, so it outlives this component (read-marks-until-leaving D1, D3).
+ * light, so it outlives this component (read-marks-until-leaving D1, D3). Under a text of
+ * more than one writing round goes the one-time hint on stepping through them
+ * (`RoundHint`, text-round-numbers D5).
  */
 export function FeedDiary({
   diary,
@@ -68,6 +71,7 @@ export function FeedDiary({
   const [text, setText] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [read, setRead] = useState<ReadRange[] | null>(null);
+  const [rounds, setRounds] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const clipRef = useRef(clip);
   useEffect(() => {
@@ -140,10 +144,13 @@ export function FeedDiary({
             kept={others && read ? keptSpans(others, kept, read) : []}
             rounds={text.rounds}
             rootRef={root}
+            onRoundStep={roundStepsUsed}
+            onRoundCount={setRounds}
           />
         ) : (
           <p className="text-sm text-ink-soft">还没有写字</p>
         ))}
+      {text && <RoundHint rounds={rounds} />}
       {!text && !failed && <p className="text-sm text-ink-soft">正在读取…</p>}
       {failed && (
         <p className="flex items-center gap-3 rounded-xl bg-notice px-4 py-3 text-sm" role="alert">
