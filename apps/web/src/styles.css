@@ -204,6 +204,14 @@
     opacity: 1;
   }
 
+  /* The text holding the numbers places them, so they scroll with it: placed by a box
+     outside what scrolls the text, they would stay put on screen until the next layout. */
+  .diary-editor .ProseMirror,
+  .day-text,
+  .history-text {
+    position: relative;
+  }
+
   /* After full-width punctuation, whose right half is empty (`tucksRoundNumber`). */
   .round-mark-tucked {
     transform: translate(-0.55em, -0.15em);

@@ -346,8 +346,8 @@ export function createRoundSteps(): RoundSteps {
         if (!touch || !sideways) return null;
         touch.dragging = true;
       }
-      // Leftwards is later, so the newest round is where the finger goes on reading.
-      return clamp(touch.round + Math.trunc(-dx / touch.step), touch.count);
+      // Rightwards is later, as time runs left to right (drag-right-for-later D1).
+      return clamp(touch.round + Math.trunc(dx / touch.step), touch.count);
     },
     touchEnd() {
       const dragging = touch?.dragging ?? false;

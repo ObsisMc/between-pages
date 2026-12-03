@@ -149,6 +149,30 @@ function textBox(editor: Locator, text: string, from = 0, to = text.length) {
   );
 }
 
+/**
+ * Scrolls the box `scroller` holding `text` by 120 px, made tall enough to, and says how far
+ * it scrolled and how far each number shown moved against the text: 0 when it moved with it.
+ * Measured at once, before any later layout could put a number back.
+ */
+function scrolledNumbers(text: Locator, scroller: string) {
+  return text.evaluate((root, selector) => {
+    const box = root.closest<HTMLElement>(selector)!;
+    const room = box.appendChild(document.createElement('div'));
+    room.style.height = '200vh';
+    const marks = [...root.querySelectorAll('.round-mark-shown')];
+    const offsets = () =>
+      marks.map((mark) => mark.getBoundingClientRect().top - root.getBoundingClientRect().top);
+    const before = offsets();
+    const start = box.scrollTop;
+    box.scrollTop += 120;
+    const scrolled = box.scrollTop - start;
+    const after = offsets();
+    box.scrollTop = start;
+    room.remove();
+    return { scrolled, moved: after.map((top, i) => Math.round(top - before[i]!)) };
+  }, scroller);
+}
+
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
@@ -249,6 +273,11 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(2);
   await shot(b, 'rounds-hover');
   await expect(label).toHaveText('第 2 轮 / 共 2');
+  // The numbers shown move with the text when the box holding the day scrolls, at once.
+  expect(await scrolledNumbers(editorIn(theirs(b)), '.day-scroll')).toEqual({
+    scrolled: 120,
+    moved: [0, 0],
+  });
   // Escape ends it until the mouse moves: the wheel scrolls.
   await b.keyboard.press('Escape');
   await expect(label).toHaveCount(0);
@@ -303,7 +332,7 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   expect(asked).toEqual([]);
 
   // A finger (Chromium drives touch through CDP): dragging sideways from the reply steps
-  // through the rounds from its own, left to later, showing where it stands; lifting it
+  // through the rounds from its own, right to later, showing where it stands; lifting it
   // ends all of it. A drag that starts downwards is a scroll and looks at nothing.
   if (browserName === 'chromium') {
     const phone = await signedIn(browser, `rn${browserName}${run}b`, true);
@@ -322,10 +351,10 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
     const label = theirs(phone).locator('.round-step-label-shown');
     // Chromium sends no move within its 15 px touch slop, so the first one goes 20 px.
     await finger('touchStart', { x, y });
-    await finger('touchMove', { x: x - 20, y });
+    await finger('touchMove', { x: x + 20, y });
     await expect.poll(() => tintedIn(phone)).toBe(MORNING);
     await expect(label).toHaveText('第 1 轮 / 共 2');
-    await finger('touchMove', { x: x - 70, y: y + 3 });
+    await finger('touchMove', { x: x + 70, y: y + 3 });
     await expect.poll(() => tintedIn(phone)).toBe(EVENING);
     await expect(label).toHaveText('第 2 轮 / 共 2');
     await shot(phone, 'rounds-touch-drag');
@@ -335,8 +364,8 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
     await expect(label).toHaveCount(0);
 
     await finger('touchStart', { x, y });
-    await finger('touchMove', { x: x - 2, y: y + 30 });
-    await finger('touchMove', { x: x - 70, y: y + 30 });
+    await finger('touchMove', { x: x + 2, y: y + 30 });
+    await finger('touchMove', { x: x + 70, y: y + 30 });
     await finger('touchEnd');
     expect(await tintedIn(phone)).toBe('');
   }
@@ -363,6 +392,10 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   await feed.getByText('抱抱！').hover();
   await expect(feed.locator('.round-mark-shown')).toHaveCount(3);
   await expect(feed.locator('.round-current', { hasText: '抱抱！' })).toHaveCount(1);
+  expect(await scrolledNumbers(feed, '.day-feed-scroll')).toEqual({
+    scrolled: 120,
+    moved: [0, 0, 0],
+  });
   await shot(b, 'rounds-feed');
 
   // Copying the text takes no numbers: what the editor puts on the clipboard.
