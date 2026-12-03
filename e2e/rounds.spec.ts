@@ -223,6 +223,26 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(0);
   await expect(theirs(b).locator('.round-current')).toHaveCount(0);
 
+  // The right edge of a line's last character is that character, never the line break
+  // after it, which starts the next round's passage.
+  const lineEnd = await editorIn(theirs(b)).evaluate((root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent!.indexOf('抱抱！');
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at + 2);
+      range.setEnd(node, at + 3);
+      const { right, top } = range.getBoundingClientRect();
+      return { x: right - 1, y: top + 1 };
+    }
+    return null;
+  });
+  await b.mouse.move(lineEnd!.x, lineEnd!.y);
+  await expect.poll(() => tinted()).toBe(MORNING);
+  await b.mouse.move(0, 0);
+  await expect(theirs(b).locator('.round-current')).toHaveCount(0);
+
   // A drag that selects text looks at the rounds selected.
   await b.mouse.move(reply!.x + 2, reply!.y + reply!.height / 2);
   await b.mouse.down();

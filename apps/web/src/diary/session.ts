@@ -982,6 +982,9 @@ function characterUnder(editor: EditorBinding, point: { left: number; top: numbe
   // The character on either side of the boundary returned whose box holds the point.
   const index = [pos && pos.pos - 1, pos && pos.pos - 2].find((at) => {
     if (at === null || at < 0 || at + 2 > view.state.doc.content.size) return false;
+    // A line break has no glyph, but its box starts at the last character's right edge,
+    // so the point there would land on the next passage's round.
+    if (view.state.doc.textBetween(at + 1, at + 2) === '\n') return false;
     const start = view.coordsAtPos(at + 1, 1);
     const end = view.coordsAtPos(at + 2, -1);
     // Both edges on the point's line, the point between them.
