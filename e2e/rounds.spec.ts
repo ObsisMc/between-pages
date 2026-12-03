@@ -305,6 +305,9 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
     };
   });
   await a.keyboard.press('ControlOrMeta+a');
+  // The editor copies its own selection, which follows the page's on `selectionchange`;
+  // once it has, the selection looks at every round and all five numbers show.
+  await expect(mine(a).locator('.round-mark-shown')).toHaveCount(5);
   await a.keyboard.press('ControlOrMeta+c');
   await expect(a.locator('body')).toHaveAttribute(
     'data-copied',
