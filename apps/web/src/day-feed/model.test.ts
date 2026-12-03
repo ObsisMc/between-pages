@@ -83,10 +83,29 @@ describe('the window of dates', () => {
 
   it('refreshes from the newest only while the window reaches it and its top is near', () => {
     const top = fromNewest(page(['2026-10-27', '2026-10-20'], { nextBefore: '2026-10-20' }));
-    expect(refreshQuery(top, '2026-10-27')).toEqual({});
-    expect(refreshQuery(top, '2026-10-20')).toEqual({ before: '2026-10-21' });
+    expect(refreshQuery(top, ['2026-10-20', '2026-10-27'])).toEqual({});
+    expect(refreshQuery(top, ['2026-10-20'])).toEqual({ before: '2026-10-21' });
     const jumped = { ...top, nextAfter: '2026-10-27' };
-    expect(refreshQuery(jumped, '2026-10-27')).toEqual({ before: '2026-10-28' });
+    expect(refreshQuery(jumped, ['2026-10-27'])).toEqual({ before: '2026-10-28' });
+  });
+
+  it('refreshes a jumped-to window from its own top while no date it holds is known to be near', () => {
+    const jumped = jumpedTo(
+      '2026-06-11',
+      page(['2026-06-11', '2026-06-01'], { nextBefore: '2026-06-01' }),
+      page(['2026-07-01'], { nextAfter: '2026-07-01' }),
+    );
+    // None near yet, or only the dates of the newest page the jump replaced.
+    expect(refreshQuery(jumped, [])).toEqual({ before: '2026-07-02' });
+    const query = refreshQuery(jumped, ['2026-07-20', '2026-07-31']);
+    expect(query).toEqual({ before: '2026-07-02' });
+    // The page that query brings stays inside the window: no newer dates above it.
+    const after = refreshed(jumped, query, page(['2026-07-01', '2026-06-11', '2026-06-01']));
+    expect(dates(after)).toEqual(['2026-07-01', '2026-06-11', '2026-06-01']);
+    // A date it holds still decides; empty, or reaching the newest, it asks from the newest.
+    expect(refreshQuery(jumped, ['2026-06-01', '2026-07-31'])).toEqual({ before: '2026-06-02' });
+    expect(refreshQuery({ entries: [], nextAfter: null, nextBefore: null }, [])).toEqual({});
+    expect(refreshQuery({ ...jumped, nextAfter: null }, [])).toEqual({});
   });
 
   it('takes a refreshed page for every date it covers and keeps the rest', () => {
