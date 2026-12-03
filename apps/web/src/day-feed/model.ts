@@ -73,12 +73,21 @@ export const withNewer = (window: FeedWindow, page: DaysPage): FeedWindow => ({
 /**
  * What a refresh around the dates near the viewport asks (D8): from the newest while the
  * window reaches it and its top is near, so a new date shows up; else the page from the
- * newest date near downwards.
+ * newest date near downwards. Only dates the window holds count as near: right after a jump
+ * the ones near may still be the replaced window's, or none yet, and then its top stands in.
+ * A page from the newest would add dates above a window that does not reach them, with a
+ * gap between.
  */
-export function refreshQuery(window: FeedWindow, newestNear: string | undefined) {
+export function refreshQuery(window: FeedWindow, near: readonly string[]) {
   const top = window.entries[0]?.date;
-  if (newestNear === undefined || (window.nextAfter === null && newestNear === top)) return {};
-  return { before: addDays(newestNear, 1) };
+  const held = new Set(window.entries.map((entry) => entry.date));
+  const from =
+    near
+      .filter((date) => held.has(date))
+      .sort()
+      .at(-1) ?? top;
+  if (from === undefined || (window.nextAfter === null && from === top)) return {};
+  return { before: addDays(from, 1) };
 }
 
 /**

@@ -140,7 +140,7 @@ export function useDayFeed(nearDates: () => readonly string[]) {
     if (!shown || loadingRef.current === 'start' || loadingRef.current === 'jump') return;
     const mine = epoch.current;
     const latest = ++refreshes.current;
-    const query = refreshQuery(shown, [...nearRef.current()].sort().at(-1));
+    const query = refreshQuery(shown, nearRef.current());
     callApi('days', { query }).then(
       (page) => {
         if (mine !== epoch.current || latest !== refreshes.current) return;
