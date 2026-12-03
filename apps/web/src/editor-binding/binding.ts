@@ -133,8 +133,8 @@ export type EditorBinding = {
    * every change (call again to redraw when only the keys changed), also while "只看我的文字"
    * hides the other person's (their numbers hidden with it). Each is drawn hidden and shows
    * only while its round is looked at (D5), first of these: the round `dragRound` gave, the
-   * one `stepRound` gave while held, a selection inside this editor, the character
-   * `hoverRound` gave, the click (`highlightRound`, or the round `stepRound` moved it to).
+   * one `holdRound` gave (rest-then-wheel-rounds D1), a selection inside this editor, the
+   * character `hoverRound` gave, the click (`highlightRound`).
    * Only the rounds looked at show: tinted `round-current`, their numbers shown
    * (`round-mark-shown`), fading in and out. A number that changes fades over
    * (`ROUND_FADE_MS`); redraws during an IME composition do not move. Null shows none.
@@ -156,14 +156,11 @@ export type EditorBinding = {
    * moves neither caret nor focus.
    */
   highlightRound(character: { client: number; clock: number } | null): void;
-  /** The round the click looks at now, stepped or not; null when none (D5). */
-  clickedRound(): number | null;
   /**
-   * Moves the click to another round (D5 点字后滚轮), cleared with it; `held` while the
-   * mouse has not moved since the click, which puts it before a selection and the hover.
-   * Nothing without a click.
+   * Looks at the round the wheel holds after the mouse rested (rest-then-wheel-rounds D1),
+   * before a selection and the hover, or stops with null.
    */
-  stepRound(round: number, held: boolean): void;
+  holdRound(round: number | null): void;
   /** Looks at a dragged round before anything else, or stops with null (D5 横拖). */
   dragRound(round: number | null): void;
   /**
@@ -249,8 +246,8 @@ export function createEditorBinding(
   let roundKeys: RoundKeys | null = null;
   /** The character tapped, whose round is looked at (D5). */
   let highlighted: { client: number; clock: number } | null = null;
-  /** The round the wheel moved the click to, and whether the mouse is still there (D5). */
-  let stepped: { round: number; held: boolean } | null = null;
+  /** The round the wheel holds after the mouse rested (rest-then-wheel-rounds D1). */
+  let held: number | null = null;
   /** The round a finger drags to (D5). */
   let dragged: number | null = null;
   /** The character under the mouse, whose round is looked at (D5). */
@@ -285,7 +282,7 @@ export function createEditorBinding(
     const origin = transaction.origin;
     if (origin === LOCAL || origin === undoManager) {
       highlighted = null;
-      stepped = null;
+      held = null;
       hovered = null;
       const before = read(mirror());
       changes = changesOf(event.delta, before);
@@ -503,21 +500,16 @@ export function createEditorBinding(
 
   /**
    * The rounds looked at now (D5), first of: the round dragged to, the round the wheel
-   * stepped to while the mouse is still, those of a selection inside this editor, the round
-   * of the character under the mouse, the click's.
+   * holds, those of a selection inside this editor, the round of the character under the
+   * mouse, the click's.
    */
   function focusNow(): RoundFocus | null {
     if (dragged !== null) return roundFocus([dragged]);
-    if (stepped?.held) return roundFocus([stepped.round]);
+    if (held !== null) return roundFocus([held]);
     const range = ownsSelection() ? stateSelected : selected;
     if (range) return roundFocus(roundsIn(range));
     if (hovered) return roundFocus([roundAt(hovered.client, hovered.clock)]);
-    return roundFocus([clicked()]);
-  }
-
-  /** The round the click looks at: where the wheel moved it, else the tapped character's. */
-  function clicked(): number | null {
-    return stepped?.round ?? (highlighted && roundAt(highlighted.client, highlighted.clock));
+    return roundFocus([highlighted && roundAt(highlighted.client, highlighted.clock)]);
   }
 
   /** The displayed rounds of the characters at text indices `[from, to)`, from the last draw. */
@@ -598,9 +590,9 @@ export function createEditorBinding(
     attributes: { role: 'textbox', 'aria-multiline': 'true', style: 'white-space: pre-wrap' },
     dispatchTransaction: dispatch,
     handleKeyDown: (_view, event) => {
-      if (event.key === 'Escape' && (highlighted || hovered)) {
+      if (event.key === 'Escape' && (highlighted || hovered || held !== null)) {
         highlighted = null;
-        stepped = null;
+        held = null;
         hovered = null;
         refocus();
         return false;
@@ -717,7 +709,6 @@ export function createEditorBinding(
   function pressOutside(event: Event) {
     if (!highlighted || view.dom.contains(event.target as globalThis.Node | null)) return;
     highlighted = null;
-    stepped = null;
     refocus();
   }
   document.addEventListener('pointerdown', pressOutside, true);
@@ -1140,13 +1131,10 @@ export function createEditorBinding(
     roundCount: () => roundCount,
     highlightRound(character) {
       highlighted = character;
-      stepped = null;
       refocus();
     },
-    clickedRound: clicked,
-    stepRound(round, held) {
-      if (!highlighted) return;
-      stepped = { round, held };
+    holdRound(round) {
+      held = round;
       refocus();
     },
     dragRound(round) {

@@ -327,9 +327,9 @@ describe('a shared diary', () => {
     });
     const editor = await screen.findByRole('textbox');
     await waitFor(() => expect(editor.querySelectorAll('.round-mark')).toHaveLength(2));
-    expect(await screen.findByText('点一个字后滚动滚轮，看前后写的')).toBeDefined();
+    expect(await screen.findByText('鼠标在字上停一下再滚动滚轮，看前后写的')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: '关闭提示' }));
-    expect(screen.queryByText('点一个字后滚动滚轮，看前后写的')).toBeNull();
+    expect(screen.queryByText('鼠标在字上停一下再滚动滚轮，看前后写的')).toBeNull();
     localStorage.clear();
   });
 

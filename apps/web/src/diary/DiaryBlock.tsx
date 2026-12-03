@@ -2,7 +2,6 @@ import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNod
 import { History } from 'lucide-react';
 import { ROUND_HOLD_MS } from '@between-pages/collab';
 import type { ResponseOf } from '@between-pages/contracts';
-import { callApi } from '../api/client.ts';
 import type { ReadMarks } from '../read-tracker/index.ts';
 import { RoundHint } from '../day-feed/index.ts';
 import { HistoryPanel, HistoryPreview, type HistoryPointView } from '../history/index.ts';
@@ -29,15 +28,13 @@ export type BlockReport = { state: DiaryState; hasText: boolean; previewing: boo
 
 /** One open history preview, and where the current text stood when it opened. */
 type Preview = { point: HistoryPointView; remoteChanges: number; scrollY: number };
-/** Who wrote a clicked character and when (TIME-03). */
-type Origin = { name: string; at: string; adjusted: boolean; round: number | null };
 
 const writtenText = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 /**
- * One diary session and everything that belongs to it alone (kernel D5, D6, D10; EDIT-13,
- * TIME-03): the editor in each author's color, the save status, its own history, the
- * frozen and reopened notices, a click on a character for its author and time, refusals,
+ * One diary session and everything that belongs to it alone (kernel D5, D6, D10; EDIT-13):
+ * the editor in each author's color, the save status, its own history, the frozen and
+ * reopened notices, the writing rounds looked at and stepped through, refusals,
  * the copy when it cannot be stored, and the recovery drafts. The day holds one per diary,
  * each with its own session, so nothing of one reaches the other (unread-and-day-page D6,
  * invariant 9). `title` heads it; `onSession` hands the session to
@@ -163,7 +160,6 @@ export function DiaryBlock({
     sessionRef.current = onSession;
     closedRef.current = onClosed;
   });
-  const [origin, setOrigin] = useState<Origin | null>(null);
   const place = useRef<HTMLDivElement>(null);
   const session = useRef<DiarySession | null>(null);
   const [state, setState] = useState<DiaryState | null>(null);
@@ -223,51 +219,24 @@ export function DiaryBlock({
       });
   }, [state, preview]);
 
-  // A click on a character asks the server who wrote it and when, and looks at that
-  // character's writing round (text-round-numbers D5); the name comes from the space. Only a
-  // plain click: a drag, a double click, a long press or a composition leaves the selection
-  // and the IME alone and shows nothing. The mouse over a character looks at its round too,
-  // without asking the server; a finger has no hover. A click on a round lets the wheel step
-  // from it while the mouse stays there (`useRoundSteps`).
+  // A click on a character looks at its writing round (text-round-numbers D5); it shows
+  // neither author nor time (rest-then-wheel-rounds D2). Only a plain click: a drag, a double
+  // click, a long press or a composition leaves the selection and the IME alone and shows
+  // nothing. The mouse over a character looks at its round too, and resting there lets the
+  // wheel step rounds (`useRoundSteps`); a finger has no hover.
   const pressedAt = useRef<number | null>(null);
-  /** Counts clicks, so an answer that comes after a later click is dropped. */
-  const clicks = useRef(0);
-  const showOrigin = async (event: MouseEvent) => {
+  const lookAtClicked = (event: MouseEvent) => {
     const pressed = pressedAt.current;
     pressedAt.current = null;
-    const click = ++clicks.current;
-    steps.clicked(null, null);
     if (page || !session.current) return;
     // The second click of a double click takes back what its first one lit.
-    if (event.detail > 1) {
-      session.current.highlightRound(null);
-      return setOrigin(null);
-    }
+    if (event.detail > 1) return session.current.highlightRound(null);
     const plain =
       (pressed === null || performance.now() - pressed < ROUND_HOLD_MS) &&
       (window.getSelection()?.isCollapsed ?? true) &&
       !session.current.composing();
     if (!plain) return;
-    const hit = session.current.characterAt(event.clientX, event.clientY);
-    session.current.highlightRound(hit);
-    if (!hit) return setOrigin(null);
-    const round = session.current.roundOf(hit.client, hit.clock);
-    steps.clicked({ x: event.clientX, y: event.clientY }, round);
-    try {
-      const info = await callApi('character', {
-        params: { diaryId, clientId: hit.client, clock: hit.clock },
-        query: epochId ? { epochId } : {},
-      });
-      if (click !== clicks.current) return;
-      setOrigin({
-        name: peopleRef.current.get(info.author)?.name ?? '我',
-        at: writtenText.format(new Date(info.writtenAt)),
-        adjusted: info.clockAdjusted,
-        round,
-      });
-    } catch {
-      if (click === clicks.current) setOrigin(null);
-    }
+    session.current.highlightRound(session.current.characterAt(event.clientX, event.clientY));
   };
 
   const refused = state?.refusal;
@@ -354,21 +323,6 @@ export function DiaryBlock({
           </Button>
         </p>
       )}
-      {origin && (
-        <p
-          className={cn(
-            'author-info mt-3 text-sm text-ink-soft',
-            // It names the clicked character: hidden while the wheel looks at another round,
-            // its place kept so the text stays where it is (D5).
-            steps.stepped !== null && steps.stepped !== origin.round && 'invisible',
-          )}
-          role="status"
-        >
-          {origin.name} 写于 {origin.at}
-          {origin.round !== null && ` · 第 ${origin.round} 轮`}
-          {origin.adjusted && '（设备时间不准，按服务器收到的时间）'}
-        </p>
-      )}
       {(!state || state.phase === 'opening') && (
         <p className="py-8 text-center text-ink-soft">正在打开…</p>
       )}
@@ -427,7 +381,7 @@ export function DiaryBlock({
           session.current?.hoverAt(null);
           steps.left();
         }}
-        onClick={(event) => void showOrigin(event)}
+        onClick={lookAtClicked}
       />
       {open && preview === null && <RoundHint rounds={state.rounds} />}
       {state && (

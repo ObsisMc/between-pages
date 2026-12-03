@@ -105,7 +105,7 @@ async function caretAfter(editor: Locator, text: string) {
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
-test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] both people see the same numbers, shown only for the rounds looked at', async ({
+test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-wheel-rounds#2] [adr:rest-then-wheel-rounds#5] both people see the same numbers, shown only for the rounds looked at', async ({
   browser,
   browserName,
 }) => {
@@ -155,21 +155,27 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] both people see the
   const MORNING = '早上去公园散步，风很大。抱抱！';
   const EVENING = '（又去了一次）\n晚上又补了一段。';
   // The first time a diary of more rounds shows, how to step through them is told once.
-  const hint = b.getByText('点一个字后滚动滚轮，看前后写的');
+  const hint = b.getByText('鼠标在字上停一下再滚动滚轮，看前后写的');
   await expect(hint).toBeVisible();
 
-  // A plain click on B's reply names its round and tints that round alone, with its
-  // numbers; no other round is marked.
-  await theirs(b).locator('.diary-editor [class*="author-slot"]', { hasText: '抱抱！' }).click();
-  await expect(theirs(b).locator('.author-info')).toContainText('写于');
-  await expect(theirs(b).locator('.author-info')).toContainText('· 第 1 轮');
+  // A plain click on B's reply tints that round alone, with its numbers, and names neither
+  // author nor time, nor asks the server (rest-then-wheel-rounds D2).
+  const asked: string[] = [];
+  b.on('request', (request) => {
+    if (/\/characters\//.test(request.url())) asked.push(request.url());
+  });
+  const morning = theirs(b).locator('.diary-editor [class*="author-slot"]', { hasText: '抱抱！' });
+  await morning.click();
   await expect.poll(() => tinted()).toBe(MORNING);
   await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(3);
   await expect(theirs(b).locator('.round-mark-shown').first()).toHaveCSS('opacity', '1');
-  await shot(b, 'rounds-click-names-round');
+  await expect(theirs(b).locator('.author-info')).toHaveCount(0);
+  await shot(b, 'rounds-click-tints-round');
 
-  // The mouse still: the wheel steps to the next round instead of scrolling, the "写于"
-  // line hides (it names the clicked character), and where it stands shows above the text.
+  // The mouse resting there: where it stands shows above the text, and the wheel steps to
+  // the next round instead of scrolling (rest-then-wheel-rounds D1).
+  const label = theirs(b).locator('.round-step-label-shown');
+  await expect(label).toHaveText('第 1 轮 / 共 2');
   await b.evaluate(() =>
     window.addEventListener('wheel', (event) => {
       document.body.dataset.wheelKept = String(event.defaultPrevented);
@@ -178,18 +184,12 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] both people see the
   await b.mouse.wheel(0, 100);
   await expect.poll(() => tinted()).toBe(EVENING);
   await expect(b.locator('body')).toHaveAttribute('data-wheel-kept', 'true');
-  await expect(theirs(b).locator('.author-info')).toBeHidden();
-  await expect(theirs(b).locator('.round-step-label-shown')).toHaveText('第 2 轮 / 共 2');
+  await expect(label).toHaveText('第 2 轮 / 共 2');
   await expect(hint).toBeHidden();
   await shot(b, 'rounds-wheel-step');
-  // Back up to the clicked round: the line shows again.
   await b.mouse.wheel(0, -100);
   await expect.poll(() => tinted()).toBe(MORNING);
-  await expect(theirs(b).locator('.author-info')).toBeVisible();
-  await b.keyboard.press('Escape');
-  await b.mouse.move(0, 0);
-  await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(0);
-  await expect(theirs(b).locator('.round-current')).toHaveCount(0);
+  await expect(label).toHaveText('第 1 轮 / 共 2');
 
   // The box of the words themselves: the piece holding them starts with the line break.
   const reply = await editorIn(theirs(b)).evaluate((root) => {
@@ -207,39 +207,30 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] both people see the
   });
   const middle = { x: reply!.x + reply!.width / 2, y: reply!.y + reply!.height / 2 };
 
-  // The mouse over the evening passage looks at its round alone, until it leaves; it names
-  // nothing.
+  // The mouse moved on to the evening passage: the label goes and the hover looks at its
+  // round; resting there holds the wheel again, from that round.
   await b.mouse.move(middle.x, middle.y);
   await expect.poll(() => tinted()).toBe(EVENING);
   await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(2);
   await shot(b, 'rounds-hover');
+  await expect(label).toHaveText('第 2 轮 / 共 2');
+  // Escape ends it until the mouse moves: the wheel scrolls.
+  await b.keyboard.press('Escape');
+  await expect(label).toHaveCount(0);
+  await b.mouse.wheel(0, -100);
+  await expect(b.locator('body')).toHaveAttribute('data-wheel-kept', 'false');
   await b.mouse.move(0, 0);
   await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(0);
+  await expect(theirs(b).locator('.round-current')).toHaveCount(0);
 
-  // A click there, then the mouse moved away onto the morning words: the wheel scrolls
-  // again, and the hover shows.
-  await b.mouse.click(middle.x, middle.y);
-  await expect.poll(() => tinted()).toBe(EVENING);
-  const morning = theirs(b).locator('.diary-editor [class*="author-slot"]', { hasText: '抱抱！' });
-  await morning.hover();
-  await expect.poll(() => tinted()).toBe(MORNING);
-  await b.mouse.wheel(0, 100);
-  await expect(b.locator('body')).toHaveAttribute('data-wheel-kept', 'false');
-  await expect.poll(() => tinted()).toBe(MORNING);
-  await b.keyboard.press('Escape');
-  await b.mouse.move(0, 0);
-
-  // A drag that selects text looks at the rounds selected; only a plain click names one.
+  // A drag that selects text looks at the rounds selected.
   await b.mouse.move(reply!.x + 2, reply!.y + reply!.height / 2);
   await b.mouse.down();
   await b.mouse.move(reply!.x + reply!.width - 2, reply!.y + reply!.height / 2, { steps: 5 });
   await b.mouse.up();
   await b.mouse.move(0, 0);
   await expect.poll(() => tinted()).toBe(EVENING);
-  await expect(theirs(b).locator('.author-info')).toContainText('· 第 2 轮');
-  // A double click selects a word: its second press takes back what the first one named.
-  await b.mouse.dblclick(middle.x, middle.y);
-  await expect(theirs(b).locator('.author-info')).toHaveCount(0);
+  expect(asked).toEqual([]);
 
   // A finger (Chromium drives touch through CDP): dragging sideways from the reply steps
   // through the rounds from its own, left to later, showing where it stands; lifting it

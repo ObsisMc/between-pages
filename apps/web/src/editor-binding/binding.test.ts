@@ -1142,7 +1142,7 @@ describe('writing rounds', () => {
     expect(looked(editor)).toEqual(BOBS);
   });
 
-  it('[adr:text-round-numbers#9] moves the click to a stepped round, before a selection and the hover while held', () => {
+  it('[adr:rest-then-wheel-rounds#2] looks at the held round before a selection, the hover and the click', () => {
     const editor = alongsideBob();
     show(editor, { [ALICE]: 0, [BOB]: 1 });
     const alice = { client: clientOf(editor, ALICE), clock: 0 };
@@ -1150,41 +1150,31 @@ describe('writing rounds', () => {
     expect(editor.binding.roundCount()).toBe(2);
     expect(editor.roundCounts).toEqual([2]);
 
-    // Without a click the wheel has nothing to move.
-    editor.binding.stepRound(1, true);
-    expect(looked(editor)).toEqual(NOTHING);
-    expect(editor.binding.clickedRound()).toBeNull();
-
     editor.binding.highlightRound(bob);
     editor.binding.hoverRound(bob);
-    expect(editor.binding.clickedRound()).toBe(2);
-    editor.binding.stepRound(1, true);
-    expect(editor.binding.clickedRound()).toBe(1);
+    editor.binding.holdRound(1);
     expect(looked(editor)).toEqual(ALICES);
     selectAll(editor);
     expect(looked(editor)).toEqual(ALICES);
 
-    // The mouse moved on: the selection and the hover come first again; the click stays.
-    editor.binding.stepRound(1, false);
+    // The hold ended: the selection, the hover and the click come first again in turn.
+    editor.binding.holdRound(null);
     expect(looked(editor).shown).toEqual(['1', '2']);
     unselect();
     expect(looked(editor)).toEqual(BOBS);
-    editor.binding.hoverRound(null);
+    editor.binding.hoverRound(alice);
     expect(looked(editor)).toEqual(ALICES);
-
-    // A new click starts from its own character; Escape and typing end the stepped round.
-    editor.binding.highlightRound(bob);
+    editor.binding.hoverRound(null);
     expect(looked(editor)).toEqual(BOBS);
-    editor.binding.stepRound(1, false);
+
+    // Escape and typing end the hold.
+    editor.binding.holdRound(1);
     editor.press('Escape');
     expect(looked(editor)).toEqual(NOTHING);
-    expect(editor.binding.clickedRound()).toBeNull();
-
-    editor.binding.highlightRound(alice);
-    editor.binding.stepRound(2, false);
+    editor.binding.holdRound(2);
     editor.select(0);
     editor.type('嗯');
-    expect(editor.binding.clickedRound()).toBeNull();
+    expect(looked(editor)).toEqual(NOTHING);
   });
 
   it('[adr:text-round-numbers#9] looks at a dragged round before everything, until it ends', () => {
@@ -1192,12 +1182,13 @@ describe('writing rounds', () => {
     show(editor, { [ALICE]: 0, [BOB]: 1 });
     const bob = { client: clientOf(editor, BOB), clock: 0 };
     editor.binding.highlightRound(bob);
-    editor.binding.stepRound(2, true);
+    editor.binding.holdRound(2);
     selectAll(editor);
     editor.binding.dragRound(1);
     expect(looked(editor)).toEqual(ALICES);
     editor.binding.dragRound(null);
     expect(looked(editor)).toEqual(BOBS);
+    editor.binding.holdRound(null);
     unselect();
   });
 
@@ -1243,7 +1234,6 @@ describe('writing rounds', () => {
     expect(looked(editor)).toEqual(NOTHING);
 
     editor.binding.highlightRound(bob);
-    editor.binding.stepRound(1, false);
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     expect(looked(editor)).toEqual(NOTHING);
   });

@@ -1,22 +1,19 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { createRoundSteps, passageToReveal } from '@between-pages/collab';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { ROUND_REST_MS, createRoundSteps, passageToReveal } from '@between-pages/collab';
 import { roundStepsUsed } from '../day-feed/index.ts';
 import type { DiarySession } from './session.ts';
 
 /** The round a drag or the wheel looks at, and whether its label shows (D5 位置提示). */
 export type StepLabel = { round: number; count: number; shown: boolean };
 
-/** How long the label stays after the wheel's last step; a drag shows it until it ends. */
-const LABEL_MS = 1_200;
-
 /**
- * The editor's gestures that step through the writing rounds (text-round-numbers D5), by
- * `createRoundSteps` on the events over `place`: after a plain click on a round
- * (`clicked`), the wheel moves the click a round at a time while the mouse stays where it
- * clicked (`moved`, `left`); a finger dragging sideways from the text looks at the rounds
- * until it lifts. Each step brings a round that is wholly off screen into view and gives a
- * `label`; `stepped` is the round the wheel moved the click to, null while it is the
- * clicked character's. Any use ends the one-time hint (`roundStepsUsed`).
+ * The editor's gestures that step through the writing rounds, by `createRoundSteps` on the
+ * events over `place`: once the mouse has rested `ROUND_REST_MS` on a numbered character,
+ * the label shows and the wheel moves a round at a time until the mouse moves on, leaves,
+ * Escape or a key is pressed (rest-then-wheel-rounds D1); a finger dragging sideways from
+ * the text looks at the rounds until it lifts (text-round-numbers D5). Each step brings a
+ * round that is wholly off screen into view; a step, not the rest, ends the one-time hint
+ * (`roundStepsUsed`). Give it the mouse's moves (`moved`) and its leaving (`left`).
  */
 export function useRoundSteps(
   place: RefObject<HTMLElement | null>,
@@ -24,45 +21,69 @@ export function useRoundSteps(
 ) {
   const [steps] = useState(createRoundSteps);
   const [label, setLabel] = useState<StepLabel | null>(null);
-  const [stepped, setStepped] = useState<number | null>(null);
-  /** The wheel moved the click since it was made, so it holds a round of its own. */
-  const wheeled = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const restTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Where the mouse is, for the round under it once it has rested. */
+  const mouse = useRef<{ x: number; y: number } | null>(null);
   const hideLabel = () => setLabel((was) => was && { ...was, shown: false });
+
+  /** The hold ended: the wheel scrolls again and the hover shows. */
+  const release = () => {
+    session.current?.holdRound(null);
+    hideLabel();
+  };
+  const awaitRest = useCallback(() => {
+    clearTimeout(restTimer.current);
+    restTimer.current = setTimeout(() => {
+      const opened = session.current;
+      const at = mouse.current;
+      if (!opened || !at) return;
+      const count = opened.roundCount();
+      const round = steps.rest(performance.now(), opened.roundAt({ left: at.x, top: at.y }), count);
+      if (round === null) return;
+      opened.holdRound(round);
+      setLabel({ round, count, shown: true });
+    }, ROUND_REST_MS);
+  }, [session, steps]);
 
   useEffect(() => {
     const element = place.current;
     if (!element) return;
     const hide = () => setLabel((was) => was && { ...was, shown: false });
-    const show = (round: number, count: number) => {
-      clearTimeout(timer.current);
-      setLabel({ round, count, shown: true });
-      roundStepsUsed();
+    const end = () => {
+      session.current?.holdRound(null);
+      hide();
     };
     const wheel = (event: WheelEvent) => {
       const opened = session.current;
       if (!opened) return;
       const count = opened.roundCount();
-      const was = opened.clickedRound();
+      const was = steps.held();
       const round = steps.wheel(
         {
           deltaX: event.deltaX,
           deltaY: event.deltaY,
           deltaMode: event.deltaMode,
           ctrlKey: event.ctrlKey,
-          time: event.timeStamp,
+          time: performance.now(),
         },
-        was,
         count,
       );
-      if (round === null) return;
+      if (round === null) {
+        // The page scrolled the text under the mouse: it rests anew.
+        if (was === null) awaitRest();
+        return;
+      }
       event.preventDefault();
-      wheeled.current = true;
-      opened.stepRound(round, true);
-      setStepped(round);
-      show(round, count);
-      timer.current = setTimeout(hide, LABEL_MS);
+      opened.holdRound(round);
+      setLabel({ round, count, shown: true });
+      roundStepsUsed();
       if (round !== was) reveal(element);
+    };
+    // Typing ends the hold as it hides the hover; Escape too, until the mouse moves.
+    const key = () => {
+      if (steps.held() === null) return;
+      steps.left();
+      end();
     };
     const endDrag = () => {
       if (!steps.touchEnd()) return;
@@ -90,7 +111,8 @@ export function useRoundSteps(
       const opened = session.current;
       if (!opened) return;
       opened.dragRound(round);
-      show(round, opened.roundCount());
+      setLabel({ round, count: opened.roundCount(), shown: true });
+      roundStepsUsed();
       reveal(element);
     };
     // A long press that selects, here or anywhere, is the system's, not a drag.
@@ -98,47 +120,42 @@ export function useRoundSteps(
       if (!(document.getSelection()?.isCollapsed ?? true)) endDrag();
     };
     element.addEventListener('wheel', wheel, { passive: false });
+    element.addEventListener('keydown', key);
     element.addEventListener('touchstart', touchStart, { passive: true });
     element.addEventListener('touchmove', touchMove, { passive: false });
     element.addEventListener('touchend', endDrag);
     element.addEventListener('touchcancel', endDrag);
+    document.addEventListener('keydown', escape);
     document.addEventListener('selectionchange', selectionChanged);
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') key();
+    }
     return () => {
       element.removeEventListener('wheel', wheel);
+      element.removeEventListener('keydown', key);
       element.removeEventListener('touchstart', touchStart);
       element.removeEventListener('touchmove', touchMove);
       element.removeEventListener('touchend', endDrag);
       element.removeEventListener('touchcancel', endDrag);
+      document.removeEventListener('keydown', escape);
       document.removeEventListener('selectionchange', selectionChanged);
-      clearTimeout(timer.current);
+      clearTimeout(restTimer.current);
     };
-  }, [place, session, steps]);
-
-  /** The mouse stopped holding the wheel: the stepped round stays as the click's. */
-  const release = () => {
-    const round = session.current?.clickedRound() ?? null;
-    if (wheeled.current && round !== null) session.current?.stepRound(round, false);
-    hideLabel();
-  };
+  }, [place, session, steps, awaitRest]);
 
   return {
     label,
-    stepped,
-    /** A plain click looked at `round` at a window point; a null point holds nothing. */
-    clicked(point: { x: number; y: number } | null, round: number | null) {
-      steps.clicked(point, round, session.current?.roundCount() ?? 0);
-      wheeled.current = false;
-      setStepped(null);
-    },
-    /** The mouse moved over the editor: far enough from the click, the wheel scrolls again. */
+    /** The mouse moved over the editor: far enough, it ends a hold and rests anew. */
     moved(point: { x: number; y: number }) {
-      if (steps.moved(point)) release();
+      mouse.current = point;
+      if (steps.pointed({ ...point, time: performance.now() })) release();
+      if (steps.held() === null) awaitRest();
     },
     /** The mouse left the editor. */
     left() {
-      if (!steps.holding()) return;
-      steps.clicked(null, null, 0);
-      release();
+      mouse.current = null;
+      clearTimeout(restTimer.current);
+      if (steps.left()) release();
     },
   };
 }

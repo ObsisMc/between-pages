@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { ROUND_REST_MS } from '@between-pages/collab';
 import { stateOf } from '../../test/day-text.ts';
 import { DayText, decodeText, visibleOthers } from './index.ts';
 
@@ -297,41 +298,73 @@ describe('round numbers', () => {
     expect(looked()).toEqual(NOTHING);
   });
 
-  it('[adr:text-round-numbers#10] steps rounds by the wheel after a click while the mouse stays, else scrolls', () => {
-    const onRoundStep = vi.fn();
-    const onRoundCount = vi.fn();
-    const { piece, looked, label } = threeRounds({ onRoundStep, onRoundCount });
-    expect(onRoundCount).toHaveBeenLastCalledWith(3);
-    const at = { clientX: 100, clientY: 40 };
-    // Before a click the wheel scrolls.
-    expect(fireEvent.wheel(piece('中午回的'), { deltaY: 100, ...at })).toBe(true);
+  it('[adr:rest-then-wheel-rounds#1] [adr:rest-then-wheel-rounds#2] [adr:rest-then-wheel-rounds#3] steps rounds by the wheel once the mouse rested, else scrolls', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const onRoundStep = vi.fn();
+      const onRoundCount = vi.fn();
+      const { piece, looked, label } = threeRounds({ onRoundStep, onRoundCount });
+      expect(onRoundCount).toHaveBeenLastCalledWith(3);
+      const at = { clientX: 100, clientY: 40 };
+      const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+      fireEvent.pointerMove(piece('中午回的'), at);
+      expect(looked()).toEqual(ROUND[2]);
+      // Before it rested the wheel scrolls, and scrolling starts the rest again.
+      wait(ROUND_REST_MS - 100);
+      expect(fireEvent.wheel(piece('中午回的'), { deltaY: 100, ...at })).toBe(true);
+      wait(ROUND_REST_MS - 100);
+      expect(label()).toBeNull();
+      wait(100);
+      expect(label()).toBe('第 2 轮 / 共 3');
+      expect(onRoundStep).not.toHaveBeenCalled();
 
-    fireEvent.click(piece('中午回的'), { detail: 1, ...at });
-    expect(looked()).toEqual(ROUND[2]);
-    // Down is later; the page does not scroll, and at the last round nothing changes.
-    expect(fireEvent.wheel(piece('中午回的'), { deltaY: 100, ...at })).toBe(false);
-    expect(looked()).toEqual(ROUND[3]);
-    expect(label()).toBe('第 3 轮 / 共 3');
-    expect(fireEvent.wheel(piece('中午回的'), { deltaY: 100, ...at })).toBe(false);
-    expect(looked()).toEqual(ROUND[3]);
-    expect(onRoundStep).toHaveBeenCalled();
-    // The mouse barely moving over another round keeps the stepped one, before the hover.
-    fireEvent.pointerMove(piece('早上写的。'), { clientX: 104, clientY: 44 });
-    expect(looked()).toEqual(ROUND[3]);
-    fireEvent.wheel(piece('中午回的'), { deltaY: -100, ...at });
-    fireEvent.wheel(piece('中午回的'), { deltaY: -100, ...at });
-    expect(looked()).toEqual(ROUND[1]);
+      // Down is later; the page does not scroll, and at the last round nothing changes.
+      expect(fireEvent.wheel(piece('中午回的'), { deltaY: 100, ...at })).toBe(false);
+      expect(looked()).toEqual(ROUND[3]);
+      expect(label()).toBe('第 3 轮 / 共 3');
+      expect(fireEvent.wheel(piece('中午回的'), { deltaY: 100, ...at })).toBe(false);
+      expect(looked()).toEqual(ROUND[3]);
+      expect(onRoundStep).toHaveBeenCalled();
+      // The mouse barely moving over another round keeps the held one, before the hover.
+      fireEvent.pointerMove(piece('早上写的。'), { clientX: 104, clientY: 44 });
+      expect(looked()).toEqual(ROUND[3]);
+      fireEvent.wheel(piece('中午回的'), { deltaY: -100, ...at });
+      fireEvent.wheel(piece('中午回的'), { deltaY: -100, ...at });
+      expect(looked()).toEqual(ROUND[1]);
 
-    // Moved away: the hover shows again, the wheel scrolls, and the click keeps round 1.
-    fireEvent.pointerMove(piece('晚上补的。'), { clientX: 140, clientY: 40 });
-    expect(looked()).toEqual(ROUND[3]);
-    expect(label()).toBeNull();
-    expect(fireEvent.wheel(piece('晚上补的。'), { deltaY: 100, clientX: 140, clientY: 40 })).toBe(
-      true,
-    );
-    fireEvent.pointerMove(document.body);
-    fireEvent.pointerLeave(piece('晚上补的。').parentElement!);
-    expect(looked()).toEqual(ROUND[1]);
+      // Moved away: the hover shows again, the label goes, the wheel scrolls.
+      const away = { clientX: 140, clientY: 40 };
+      fireEvent.pointerMove(piece('晚上补的。'), away);
+      expect(looked()).toEqual(ROUND[3]);
+      expect(label()).toBeNull();
+      expect(fireEvent.wheel(piece('晚上补的。'), { deltaY: 100, ...away })).toBe(true);
+      // Resting there holds again from its round; Escape ends that until the mouse moves.
+      wait(ROUND_REST_MS);
+      expect(label()).toBe('第 3 轮 / 共 3');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(label()).toBeNull();
+      expect(fireEvent.wheel(piece('晚上补的。'), { deltaY: -100, ...away })).toBe(true);
+      wait(ROUND_REST_MS);
+      expect(label()).toBeNull();
+      fireEvent.pointerLeave(piece('晚上补的。').parentElement!);
+      expect(looked()).toEqual(NOTHING);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('[adr:rest-then-wheel-rounds#4] never holds the wheel on an unnumbered character', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const { container, label } = threeRounds({});
+      const text = container.querySelector<HTMLElement>('.day-text')!;
+      fireEvent.pointerMove(text, { clientX: 300, clientY: 90 });
+      act(() => void vi.advanceTimersByTime(2 * ROUND_REST_MS));
+      expect(label()).toBeNull();
+      expect(fireEvent.wheel(text, { deltaY: 100, clientX: 300, clientY: 90 })).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   /** A touch event at `x` on `target`, as a finger on a phone sends it. */

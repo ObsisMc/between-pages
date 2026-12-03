@@ -12,6 +12,7 @@ export { authorRuns, insertedRanges, type AuthorRun, type CharacterRange } from 
 export {
   ROUND_GAP,
   ROUND_HOLD_MS,
+  ROUND_REST_MS,
   createRoundSteps,
   groupRounds,
   inRoundFocus,

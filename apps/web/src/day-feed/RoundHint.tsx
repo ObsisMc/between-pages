@@ -59,7 +59,7 @@ export function RoundHint({ rounds }: { rounds: number }) {
   const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
   return (
     <p className="round-hint mt-2 flex items-center gap-1 text-sm text-ink-soft">
-      {touch ? '按住一段字左右拖，看写的先后' : '点一个字后滚动滚轮，看前后写的'}
+      {touch ? '按住一段字左右拖，看写的先后' : '鼠标在字上停一下再滚动滚轮，看前后写的'}
       <button
         type="button"
         className="round-hint-close rounded px-1.5 leading-none"

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { RoundHint, roundStepsUsed } from './RoundHint.tsx';
 
-const WHEEL = '点一个字后滚动滚轮，看前后写的';
+const WHEEL = '鼠标在字上停一下再滚动滚轮，看前后写的';
 
 afterEach(() => {
   cleanup();

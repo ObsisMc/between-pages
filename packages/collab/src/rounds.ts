@@ -200,10 +200,16 @@ export type StepWheel = {
 
 /**
  * How far a finger or the mouse moves, in CSS pixels, before it counts as moved: a touch
- * moved this far sideways is a drag, a mouse moved this far from its click lets the wheel
- * scroll again (D5).
+ * moved this far sideways is a drag (D5), a mouse moved this far from where it rests lets
+ * the wheel scroll again (rest-then-wheel-rounds D1).
  */
 export const ROUND_MOVE = 8;
+/**
+ * The mouse resting this long on a numbered character makes the wheel step rounds
+ * (rest-then-wheel-rounds D1): long enough that scrolling while reading goes on, short
+ * enough to wait for on purpose.
+ */
+export const ROUND_REST_MS = 500;
 /** A finger held still this long is the system's long press, which a drag leaves alone. */
 export const ROUND_HOLD_MS = 500;
 /** A touch starting this close to the screen's left edge is the browser's back gesture. */
@@ -220,29 +226,36 @@ const WHEEL_PAUSE_MS = 150;
 const WHEEL_NOTCH = 40;
 
 /**
- * The gestures that step through the rounds (D5), as decisions over positions and times:
- * the caller listens to the events, finds the rounds under them and draws what it is told.
- * One per text.
+ * The gestures that step through the rounds (text-round-numbers D5, rest-then-wheel-rounds
+ * D1), as decisions over positions and times: the caller listens to the events, finds the
+ * rounds under them, runs the rest timer and draws what it is told. One per text.
  */
 export type RoundSteps = {
   /**
-   * A plain click looked at `round` of `count` at `point`: while the mouse stays within
-   * `ROUND_MOVE` of it the wheel steps rounds. A click on no round, or a text of fewer
-   * than two rounds, leaves the wheel to scroll.
+   * The mouse is at `point` over the text. Moving past `ROUND_MOVE` from where it rested
+   * starts a new rest there and ends a hold: true when this ended one.
    */
-  clicked(point: { x: number; y: number } | null, round: number | null, count: number): void;
-  /** The mouse moved: true when it went past `ROUND_MOVE` now, so the wheel scrolls again. */
-  moved(point: { x: number; y: number }): boolean;
-  /** Whether the wheel steps rounds now (a click looked at one, the mouse still there). */
-  holding(): boolean;
+  pointed(point: StepPoint): boolean;
+  /** The mouse left the text, or Escape: true when this ended a hold. */
+  left(): boolean;
   /**
-   * A wheel event over the text, with the round the click looks at now (null when that
-   * ended) and how many there are: null lets it scroll; else the round to look at, which is
-   * the same one between the notches of one run and at the first or last round, and the
-   * event is cancelled. One notch, or one run of small pixel deltas, is one round; down is
-   * later. Pinch zoom (`ctrlKey`) and sideways swipes are left to the browser.
+   * The caller's timer, `ROUND_REST_MS` after the mouse last moved or the page scrolled,
+   * with the time now, the round under the mouse and how many there are: the round the
+   * hold starts at once the mouse has rested that long on a numbered character of a text
+   * of two rounds or more, else null.
    */
-  wheel(event: StepWheel, current: number | null, count: number): number | null;
+  rest(time: number, round: number | null, count: number): number | null;
+  /** The round the wheel holds now; null while it scrolls. */
+  held(): number | null;
+  /**
+   * A wheel event over the text, with how many rounds there are. Without a hold it scrolls
+   * (null) and starts the rest again, since the text moved under the mouse. With one it
+   * gives the round to look at, the same one between the notches of one run and at the
+   * first or last round, and the event is cancelled: one notch, or one run of small pixel
+   * deltas, is one round; down is later. Pinch zoom (`ctrlKey`) and sideways swipes are left
+   * to the browser.
+   */
+  wheel(event: StepWheel, count: number): number | null;
   /**
    * A finger touched a character whose round, or nearest one (`nearestRound`), is `round`,
    * of `count` rounds on text `width` pixels wide; null when it touched no text.
@@ -259,11 +272,18 @@ export type RoundSteps = {
 };
 
 export function createRoundSteps(): RoundSteps {
-  let click: { x: number; y: number } | null = null;
+  /** Where the mouse rests and since when; null off the text. */
+  let rested: StepPoint | null = null;
+  let held: number | null = null;
   let run = { time: -Infinity, sign: 0, notches: false };
   type Touch = { start: StepPoint; round: number; count: number; step: number };
   let touch: (Touch & { dragging: boolean }) | null = null;
   const clamp = (round: number, count: number) => Math.min(count, Math.max(1, round));
+  const release = () => {
+    const ended = held !== null;
+    held = null;
+    return ended;
+  };
 
   /** −1, 0 or 1: how many rounds an event steps, by the run it belongs to. */
   function steps({ deltaY, deltaMode, time }: StepWheel): number {
@@ -276,19 +296,32 @@ export function createRoundSteps(): RoundSteps {
   }
 
   return {
-    clicked(point, round, count) {
-      click = point && round !== null && count > 1 ? point : null;
+    pointed(point) {
+      if (rested && Math.hypot(point.x - rested.x, point.y - rested.y) <= ROUND_MOVE) return false;
+      rested = point;
+      return release();
     },
-    moved({ x, y }) {
-      if (!click || Math.hypot(x - click.x, y - click.y) <= ROUND_MOVE) return false;
-      click = null;
-      return true;
+    left() {
+      rested = null;
+      return release();
     },
-    holding: () => click !== null,
-    wheel(event, current, count) {
-      if (!click || current === null || count < 2 || event.ctrlKey) return null;
+    rest(time, round, count) {
+      if (held !== null || !rested || time - rested.time < ROUND_REST_MS) return null;
+      if (round === null || count < 2) return null;
+      held = round;
+      run = { time: -Infinity, sign: 0, notches: false };
+      return held;
+    },
+    held: () => held,
+    wheel(event, count) {
+      if (held === null) {
+        if (rested) rested = { ...rested, time: event.time };
+        return null;
+      }
+      if (count < 2 || event.ctrlKey) return null;
       if (event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return null;
-      return clamp(current + steps(event), count);
+      held = clamp(held + steps(event), count);
+      return held;
     },
     touchStart(start, round, count, width) {
       touch =

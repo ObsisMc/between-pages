@@ -3,6 +3,7 @@ import {
   ROUND_EDGE,
   ROUND_GAP,
   ROUND_HOLD_MS,
+  ROUND_REST_MS,
   createRoundSteps,
   groupRounds,
   inRoundFocus,
@@ -255,22 +256,40 @@ describe('createRoundSteps', () => {
     time,
     ...more,
   });
-  /** A clicked text of four rounds, the click on round 2; feeds events and follows the round. */
-  const clickedOn = (round = 2) => {
+  /** The mouse rested on round 2 of four at (100, 100); feeds wheel events. */
+  const restedOn = (round = 2) => {
     const steps = createRoundSteps();
-    steps.clicked({ x: 100, y: 100 }, round, 4);
-    let current = round;
-    const feed = (...events: StepWheel[]) =>
-      events.map((event) => {
-        const next = steps.wheel(event, current, 4);
-        if (next !== null) current = next;
-        return next;
-      });
+    steps.pointed({ x: 100, y: 100, time: -ROUND_REST_MS });
+    expect(steps.rest(0, round, 4)).toBe(round);
+    const feed = (...events: StepWheel[]) => events.map((event) => steps.wheel(event, 4));
     return { steps, feed };
   };
 
-  it('[adr:text-round-numbers#10] steps one round per mouse wheel notch, down to later, and stops at the ends', () => {
-    const { feed } = clickedOn();
+  it('[adr:rest-then-wheel-rounds#1] [adr:rest-then-wheel-rounds#4] holds the wheel only once the mouse rested half a second on a numbered round', () => {
+    const steps = createRoundSteps();
+    steps.pointed({ x: 100, y: 100, time: 0 });
+    expect(steps.rest(ROUND_REST_MS - 1, 2, 4)).toBeNull();
+    expect(steps.wheel(wheel(ROUND_REST_MS - 1, 100), 4)).toBeNull();
+    // Scrolling moved the text under the mouse: the rest starts again.
+    expect(steps.rest(ROUND_REST_MS + 100, 2, 4)).toBeNull();
+    expect(steps.rest(2 * ROUND_REST_MS - 1, 2, 4)).toBe(2);
+    expect(steps.held()).toBe(2);
+    // Already holding: the timer firing again changes nothing.
+    expect(steps.rest(3 * ROUND_REST_MS, 3, 4)).toBeNull();
+
+    // Small jitter keeps the rest; on no round, or a text of one round, nothing holds.
+    const other = createRoundSteps();
+    other.pointed({ x: 100, y: 100, time: 0 });
+    expect(other.pointed({ x: 105, y: 104, time: 300 })).toBe(false);
+    expect(other.rest(ROUND_REST_MS, null, 4)).toBeNull();
+    expect(other.rest(ROUND_REST_MS, 1, 1)).toBeNull();
+    expect(other.held()).toBeNull();
+    expect(other.wheel(wheel(ROUND_REST_MS, 100), 4)).toBeNull();
+    expect(createRoundSteps().rest(ROUND_REST_MS, 2, 4)).toBeNull();
+  });
+
+  it('[adr:rest-then-wheel-rounds#2] steps one round per mouse wheel notch, down to later, and stops at the ends', () => {
+    const { feed } = restedOn();
     // Notches of a spun wheel come close together; each one counts.
     expect(feed(wheel(0, 100), wheel(30, 100), wheel(60, 100))).toEqual([3, 4, 4]);
     expect(feed(wheel(500, -100), wheel(800, -100), wheel(1100, -100), wheel(1400, -100))).toEqual([
@@ -282,8 +301,8 @@ describe('createRoundSteps', () => {
     ]);
   });
 
-  it('[adr:text-round-numbers#10] steps one round per trackpad swipe, its inertia included', () => {
-    const { feed } = clickedOn();
+  it('[adr:rest-then-wheel-rounds#2] steps one round per trackpad swipe, its inertia included', () => {
+    const { feed } = restedOn();
     // A swipe that speeds up and its inertia tailing off, 16 ms apart, then a pause.
     const swipe = (from: number, sign: number) =>
       [2, 6, 18, 60, 120, 80, 30, 12, 4, 1].map((delta, i) => wheel(from + i * 16, sign * delta));
@@ -293,25 +312,23 @@ describe('createRoundSteps', () => {
     expect(feed(wheel(1200, -5), wheel(1216, -9)).at(-1)).toBe(3);
   });
 
-  it('[adr:text-round-numbers#10] lets the wheel scroll once the mouse moves away, without a round, or for zoom and sideways swipes', () => {
-    const { steps, feed } = clickedOn();
-    expect(steps.moved({ x: 105, y: 104 })).toBe(false);
+  it('[adr:rest-then-wheel-rounds#3] lets the wheel scroll once the mouse moves away or leaves, and for zoom and sideways swipes', () => {
+    const { steps, feed } = restedOn();
     expect(feed(wheel(0, 100, { ctrlKey: true }), wheel(500, 2, { deltaX: 30 }))).toEqual([
       null,
       null,
     ]);
-    expect(steps.wheel(wheel(1000, 100), null, 4)).toBeNull();
-    expect(steps.holding()).toBe(true);
-    expect(steps.moved({ x: 109, y: 100 })).toBe(true);
-    expect(steps.holding()).toBe(false);
-    expect(steps.moved({ x: 200, y: 100 })).toBe(false);
-    expect(feed(wheel(2000, 100))).toEqual([null]);
-
-    // A click on no round, or on a text of one round, never holds the wheel.
-    steps.clicked({ x: 0, y: 0 }, null, 4);
-    expect(steps.holding()).toBe(false);
-    steps.clicked({ x: 0, y: 0 }, 1, 1);
-    expect(steps.holding()).toBe(false);
+    expect(steps.pointed({ x: 105, y: 104, time: 600 })).toBe(false);
+    expect(steps.held()).toBe(2);
+    expect(steps.pointed({ x: 109, y: 100, time: 700 })).toBe(true);
+    expect(steps.held()).toBeNull();
+    expect(feed(wheel(800, 100))).toEqual([null]);
+    // That scroll restarted the rest; resting again holds again, from the round there.
+    expect(steps.rest(800 + ROUND_REST_MS - 1, 3, 4)).toBeNull();
+    expect(steps.rest(800 + ROUND_REST_MS, 3, 4)).toBe(3);
+    expect(steps.left()).toBe(true);
+    expect(steps.left()).toBe(false);
+    expect(steps.rest(5000, 3, 4)).toBeNull();
   });
 
   /** A finger on round 2 of 4, on text 400 px wide (a step of 44 px), at (200, 300). */

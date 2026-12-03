@@ -129,12 +129,12 @@ export type DiarySession = {
    * under it, else of the nearest numbered one; null off the text or without numbers.
    */
   roundUnder(point: { left: number; top: number }): number | null;
+  /** The displayed round of the character under a point of the window, null off one or unnumbered. */
+  roundAt(point: { left: number; top: number }): number | null;
   /** How many rounds the text shows, 0 for none. */
   roundCount(): number;
-  /** The round the click looks at now, null when none (D5 点字后滚轮). */
-  clickedRound(): number | null;
-  /** Moves the click to another round, `held` while the mouse is still (D5). */
-  stepRound(round: number, held: boolean): void;
+  /** Looks at the round the wheel holds after the mouse rested, or stops with null (rest-then-wheel-rounds D1). */
+  holdRound(round: number | null): void;
   /** Looks at a dragged round, or stops with null (D5 横拖). */
   dragRound(round: number | null): void;
   /** An IME composition is in progress in the editor: a click then shows nothing (D5). */
@@ -940,9 +940,12 @@ export function createDiarySession({
       const hit = editor && characterUnder(editor, point);
       return hit ? editor!.roundNear(hit.client, hit.clock) : null;
     },
+    roundAt(point) {
+      const hit = editor && characterUnder(editor, point);
+      return hit ? editor!.roundOf(hit.client, hit.clock) : null;
+    },
     roundCount: () => editor?.roundCount() ?? 0,
-    clickedRound: () => editor?.clickedRound() ?? null,
-    stepRound: (round, held) => editor?.stepRound(round, held),
+    holdRound: (round) => editor?.holdRound(round),
     dragRound: (round) => editor?.dragRound(round),
     composing: () => editor?.view.composing ?? false,
     async deleteDrafts(draftIds) {

@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import {
+  ROUND_REST_MS,
   createRoundSteps,
   inRoundFocus,
   nearestRound,
@@ -19,9 +20,6 @@ import {
 
 /** The round looked at by a drag or the wheel, and whether its label shows (D5 位置提示). */
 export type RoundStepLabel = { round: number; count: number; shown: boolean };
-
-/** How long the label stays after the wheel's last step; a drag shows it until it ends. */
-export const LABEL_MS = 1_200;
 
 /** The piece of a read-only text an event target is in: a child of `root`, not a number. */
 function pieceOf(target: EventTarget | null, root: HTMLElement): Element | null {
@@ -75,15 +73,15 @@ function visibleExtent(element: HTMLElement) {
 /**
  * Which writing rounds of a read-only text are looked at (text-round-numbers D5), for the
  * feed and a history version, first of: the round a finger drags to, the round the wheel
- * stepped to while the mouse stays where it clicked, those of a selection reaching into
- * `root`, the round of the piece under the mouse, the click's (the tapped piece's, or where
- * the wheel moved it). Pieces are `root`'s children other than `<sup>`, carrying their
- * displayed round as `data-round`. A click lasts until a press outside `root`, a double
- * click or Escape; a finger has no hover. The wheel steps after a plain click on a round
- * until the mouse moves away; a finger dragging sideways from a piece steps until it lifts
- * (`createRoundSteps`). Either brings an off-screen round into view and gives a `label`;
- * `onStep` hears each use. `root` holds its element from the first render on; spread
- * `handlers` on it.
+ * holds, those of a selection reaching into `root`, the round of the piece under the mouse,
+ * the click's (the tapped piece's). Pieces are `root`'s children other than `<sup>`,
+ * carrying their displayed round as `data-round`. A click lasts until a press outside
+ * `root`, a double click or Escape; a finger has no hover. Once the mouse has rested
+ * `ROUND_REST_MS` on a numbered piece the wheel steps rounds, with the `label` shown, until
+ * the mouse moves on, leaves or Escape (rest-then-wheel-rounds D1); a finger dragging
+ * sideways from a piece steps until it lifts (`createRoundSteps`). A step brings an
+ * off-screen round into view; `onStep` hears each one. `root` holds its element from the
+ * first render on; spread `handlers` on it.
  */
 export function useRoundFocus(
   root: RefObject<HTMLElement | null>,
@@ -99,32 +97,45 @@ export function useRoundFocus(
 } {
   const [hovered, setHovered] = useState<number | null>(null);
   const [tapped, setTapped] = useState<number | null>(null);
-  /** The wheel moved the click and the mouse has not left: it goes before a selection. */
-  const [held, setHeld] = useState(false);
+  const [held, setHeld] = useState<number | null>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   /** Undefined while nothing is selected in `root`; null for a selection with no round. */
   const [selected, setSelected] = useState<RoundFocus | null | undefined>(undefined);
   const [label, setLabel] = useState<RoundStepLabel | null>(null);
   const [steps] = useState(createRoundSteps);
-  /** The click's round at once, for wheel events that come before the next render. */
-  const tappedNow = useRef(tapped);
-  const tap = useCallback((round: number | null) => {
-    tappedNow.current = round;
-    setTapped(round);
-  }, []);
   const onStepNow = useRef(onStep);
   useEffect(() => {
     onStepNow.current = onStep;
   });
   /** A step changed the round: bring it into view once drawn. */
   const stepped = useRef(false);
-  const labelTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const restTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Where the mouse is and what it was over, for the round under it once it has rested. */
+  const mouse = useRef<{ x: number; y: number; target: EventTarget | null } | null>(null);
 
   const hideLabel = () => setLabel((was) => was && { ...was, shown: false });
   const release = useCallback(() => {
-    steps.clicked(null, null, 0);
-    setHeld(false);
-  }, [steps]);
+    setHeld(null);
+    setLabel((was) => was && { ...was, shown: false });
+  }, []);
+  /** Looks for the mouse resting on `element`, the text's root. */
+  const awaitRest = useCallback(
+    (element: HTMLElement | null) => {
+      clearTimeout(restTimer.current);
+      restTimer.current = setTimeout(() => {
+        const at = mouse.current;
+        if (!element || !at) return;
+        // The page may have scrolled another piece under the mouse since it last moved.
+        const target = document.elementFromPoint?.(at.x, at.y) ?? at.target;
+        const count = countOf(element);
+        const round = steps.rest(performance.now(), roundOf(target, element), count);
+        if (round === null) return;
+        setHeld(round);
+        setLabel({ round, count, shown: true });
+      }, ROUND_REST_MS);
+    },
+    [steps],
+  );
 
   useEffect(() => {
     const endDrag = () => {
@@ -149,14 +160,13 @@ export function useRoundFocus(
     };
     const pressOutside = (event: Event) => {
       if (root.current?.contains(event.target as Node | null)) return;
-      tap(null);
-      release();
+      setTapped(null);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      tap(null);
+      setTapped(null);
       setHovered(null);
-      release();
+      if (steps.left()) release();
     };
     document.addEventListener('selectionchange', selectionChanged);
     document.addEventListener('pointerdown', pressOutside, true);
@@ -169,31 +179,29 @@ export function useRoundFocus(
         document.removeEventListener('keydown', escape);
       };
 
-    const show = (round: number, count: number) => {
-      clearTimeout(labelTimer.current);
-      setLabel({ round, count, shown: true });
-      stepped.current = true;
-      onStepNow.current?.();
-    };
     const wheel = (event: WheelEvent) => {
       const count = countOf(element);
+      const was = steps.held();
       const round = steps.wheel(
         {
           deltaX: event.deltaX,
           deltaY: event.deltaY,
           deltaMode: event.deltaMode,
           ctrlKey: event.ctrlKey,
-          time: event.timeStamp,
+          time: performance.now(),
         },
-        tappedNow.current,
         count,
       );
-      if (round === null) return;
+      if (round === null) {
+        // The page scrolled the text under the mouse: it rests anew.
+        if (was === null) awaitRest(element);
+        return;
+      }
       event.preventDefault();
-      tap(round);
-      setHeld(true);
-      show(round, count);
-      labelTimer.current = setTimeout(hideLabel, LABEL_MS);
+      setHeld(round);
+      setLabel({ round, count, shown: true });
+      stepped.current = round !== was;
+      onStepNow.current?.();
     };
     const touchStart = (event: TouchEvent) => {
       const touch = event.touches[0];
@@ -220,7 +228,9 @@ export function useRoundFocus(
       if (!event.cancelable) return endDrag();
       event.preventDefault();
       setDragged(round);
-      show(round, countOf(element));
+      setLabel({ round, count: countOf(element), shown: true });
+      stepped.current = true;
+      onStepNow.current?.();
     };
     element.addEventListener('wheel', wheel, { passive: false });
     element.addEventListener('touchstart', touchStart, { passive: true });
@@ -236,9 +246,9 @@ export function useRoundFocus(
       element.removeEventListener('touchmove', touchMove);
       element.removeEventListener('touchend', endDrag);
       element.removeEventListener('touchcancel', endDrag);
-      clearTimeout(labelTimer.current);
+      clearTimeout(restTimer.current);
     };
-  }, [root, steps, release, tap]);
+  }, [root, steps, release, awaitRest]);
 
   useLayoutEffect(() => {
     if (!stepped.current || !root.current) return;
@@ -249,8 +259,8 @@ export function useRoundFocus(
   const focus =
     dragged !== null
       ? roundFocus([dragged])
-      : held && tapped !== null
-        ? roundFocus([tapped])
+      : held !== null
+        ? roundFocus([held])
         : selected !== undefined
           ? selected
           : roundFocus([hovered ?? tapped]);
@@ -261,23 +271,22 @@ export function useRoundFocus(
       onPointerMove: (event) => {
         if (event.pointerType === 'touch') return;
         setHovered(roundOf(event.target, root.current));
-        if (steps.moved({ x: event.clientX, y: event.clientY })) {
-          setHeld(false);
-          hideLabel();
-        }
+        mouse.current = { x: event.clientX, y: event.clientY, target: event.target };
+        if (steps.pointed({ x: event.clientX, y: event.clientY, time: performance.now() }))
+          release();
+        if (steps.held() === null) awaitRest(root.current);
       },
       onPointerLeave: () => {
         setHovered(null);
-        release();
+        mouse.current = null;
+        clearTimeout(restTimer.current);
+        if (steps.left()) release();
       },
       onClick: (event) => {
-        release();
         // Only a plain click: not a drag that selected text, nor a double click's second press.
-        if (event.detail > 1) return tap(null);
+        if (event.detail > 1) return setTapped(null);
         if (!(document.getSelection()?.isCollapsed ?? true)) return;
-        const round = roundOf(event.target, root.current);
-        tap(round);
-        steps.clicked({ x: event.clientX, y: event.clientY }, round, countOf(root.current));
+        setTapped(roundOf(event.target, root.current));
       },
     },
   };
