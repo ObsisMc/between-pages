@@ -46,7 +46,7 @@ text-round-numbers D5 规定横拖"往左每拖一步换到更晚的一轮，往
 
 ## 验证
 
-- 实现（2026-12-03，未合并）：`packages/collab` 的 `createRoundSteps` 横拖时往右加轮、往左减轮。
+- 实现（2026-12-03，#138 合并，Ray 在开发环境验收通过，同日上线，生产 `e8c7af9`）：`packages/collab` 的 `createRoundSteps` 横拖时往右加轮、往左减轮。
 - 测试：方向和到头不变在 `packages/collab/src/rounds.test.ts`；只读视图的横拖在 `apps/web/src/day-text/day-text.test.tsx`；编辑器上往右拖到下一轮在 `e2e/rounds.spec.ts`（Chromium 触摸）。
 - 待 Ray 手动验收：手机上往右拖看到更新的留言。
 
