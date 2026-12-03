@@ -31,6 +31,8 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
       baseline: ['doc'],
       digest: [],
       authorship: ['doc'],
+      // text-round-numbers D3: grouping and numbering rounds needs no Yjs document.
+      rounds: [],
       index: ['*'],
       kernel: ['*'], // cross-sub-module tests through the public surface
     },
