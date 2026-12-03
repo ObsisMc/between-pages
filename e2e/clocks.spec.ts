@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devLogin } from './login.ts';
 
 // Two clocks through the real stack (two-clocks acceptance): each person's browser reports
 // its own zone, and the partner's clock on the home page follows it after they travel. Names carry the
@@ -10,11 +11,6 @@ const run = Date.now().toString(36);
 test.afterEach(async ({ browser }) => {
   await Promise.all(browser.contexts().map((context) => context.close()));
 });
-
-async function devLogin(page: Page, name: string) {
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
-}
 
 /** The partner's clock face on the home page (opening-book-home D2). */
 const partnerClock = (page: Page) => page.locator('.clock-face', { hasText: 'TA 那边' });

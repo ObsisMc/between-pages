@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devLogin } from './login.ts';
 
 // Stage 2 reading through the real stack (unread-and-day-page): the merged list of days, now
 // the diary page's feed, and its unread dot (D2, D3, book-frontend-workspace D5); the day
@@ -16,8 +17,7 @@ test.afterEach(async ({ browser }) => {
 async function signedIn(browser: Browser, name: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }

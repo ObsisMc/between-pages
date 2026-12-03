@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { clickDay } from './calendar.ts';
+import { devLogin } from './login.ts';
 
 // Spaces-and-invitations acceptance R7 through the real stack: independent accounts in their
 // own browser contexts, the mock issuer, the API and PostgreSQL. No diary text takes part;
@@ -53,11 +54,6 @@ async function openSignedIn(browser: Browser, name: string, path: string): Promi
   const page = await context.newPage();
   await page.goto(path);
   return page;
-}
-
-async function devLogin(page: Page, name: string) {
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
 }
 
 /** Generates an invitation on the partner page (设置 → 搭档) and returns its link. */

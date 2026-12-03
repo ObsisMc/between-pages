@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devLogin } from './login.ts';
 
 // Anniversaries through the real stack, each person in a browser of their own zone
 // (anniversaries D3, partner-local-dates D1, D4): A is at UTC−11, B at UTC+14, so B's today
@@ -19,8 +20,7 @@ async function signedIn(browser: Browser, name: string, timezoneId: string): Pro
   const page = await (await browser.newContext({ timezoneId })).newPage();
   page.on('dialog', (dialog) => void dialog.accept());
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }

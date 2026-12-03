@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { clickDay } from './calendar.ts';
+import { devLogin } from './login.ts';
 
 // The redrawn 「设置」 pages through the real stack (digital-paper-interface D3, 落地顺序 4
 // and 5): the space page with its range editor unfolded, the range confirmation and the
@@ -27,8 +28,7 @@ async function signedIn(
 ): Promise<Page> {
   const page = await (await browser.newContext({ viewport })).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }

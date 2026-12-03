@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devLogin } from './login.ts';
 
 // Kernel ADR K17, measured, not asserted: runs only with MEASURE_LATENCY=1, e.g.
 //   MEASURE_LATENCY=1 bash scripts/with-test-postgres.sh npx playwright test e2e/latency.spec.ts --project=chromium
@@ -20,8 +21,7 @@ test.skip(!process.env.MEASURE_LATENCY, 'measurement only: set MEASURE_LATENCY=1
 async function signedIn(browser: Browser, name: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }

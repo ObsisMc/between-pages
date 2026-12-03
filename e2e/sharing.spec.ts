@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
 import * as Y from 'yjs';
+import { devLogin } from './login.ts';
 
 // Kernel phase 4 through the real stack: opening a range while another device of the
 // same account is offline (K8), the undo that starts again in the new generation (K7),
@@ -32,8 +33,7 @@ async function editRange(page: Page) {
 async function signedIn(browser: Browser, name: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }

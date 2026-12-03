@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { unsubscribeToken } from '../apps/api/src/mail/tokens.ts';
+import { devLogin } from './login.ts';
 
 // Email reminder settings and the unsubscribe page through the real stack (email-reminders
 // 落地顺序 2, D8): the home notice once, the switches kept by the server, and a mail's
@@ -16,8 +17,7 @@ test.afterEach(async ({ browser }) => {
 async function signedIn(browser: Browser, name: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }
