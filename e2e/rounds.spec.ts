@@ -84,7 +84,11 @@ async function typeAtEnd(page: Page, editor: Locator, text: string) {
   await page.keyboard.type(text);
 }
 
-/** Puts the caret right after `text` in an editor, as a click there would. */
+/**
+ * Puts the caret right after `text` in an editor, as a click there would. ProseMirror takes
+ * a DOM selection only on `selectionchange`, which comes after the call returns, so this
+ * returns once that event has passed; a key pressed before it acts at the old caret.
+ */
 async function caretAfter(editor: Locator, text: string) {
   await editor.click();
   await editor.evaluate((root, wanted) => {
@@ -94,12 +98,55 @@ async function caretAfter(editor: Locator, text: string) {
       if (at < 0) continue;
       const range = document.createRange();
       range.setStart(node, at + wanted.length);
-      getSelection()!.removeAllRanges();
-      getSelection()!.addRange(range);
-      return;
+      const selection = getSelection()!;
+      const taken = new Promise((resolve) =>
+        document.addEventListener('selectionchange', resolve, { once: true }),
+      );
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return taken;
     }
     throw new Error(`no text ${wanted}`);
   }, text);
+}
+
+/**
+ * The box, in the window, of characters `from` to `to` of the first `text` in an editor. The
+ * text may span text nodes, since decorations such as the unread fade split them as time
+ * passes; the round numbers between them are not part of it.
+ */
+function textBox(editor: Locator, text: string, from = 0, to = text.length) {
+  return editor.evaluate(
+    (root, [wanted, start, end]) => {
+      const nodes: Text[] = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.parentElement?.closest('.ProseMirror-widget')) nodes.push(node as Text);
+      }
+      const at = nodes
+        .map((node) => node.data)
+        .join('')
+        .indexOf(wanted as string);
+      if (at < 0) throw new Error(`no text ${wanted}`);
+      // The node and offset of a character index; an end belongs to the node it closes.
+      const point = (index: number, closing: boolean) => {
+        let passed = 0;
+        for (const node of nodes) {
+          if (closing ? index <= passed + node.length : index < passed + node.length) {
+            return [node, index - passed] as const;
+          }
+          passed += node.length;
+        }
+        throw new Error(`no character ${index}`);
+      };
+      const range = document.createRange();
+      range.setStart(...point(at + (start as number), false));
+      range.setEnd(...point(at + (end as number), true));
+      const { left, right, top, bottom } = range.getBoundingClientRect();
+      return { left, right, top, bottom };
+    },
+    [text, from, to] as const,
+  );
 }
 
 const shot = (page: Page, name: string) =>
@@ -192,20 +239,8 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   await expect(label).toHaveText('第 1 轮 / 共 2');
 
   // The box of the words themselves: the piece holding them starts with the line break.
-  const reply = await editorIn(theirs(b)).evaluate((root) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const at = node.textContent!.indexOf('晚上又补了一段。');
-      if (at < 0) continue;
-      const range = document.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + '晚上又补了一段。'.length);
-      const { x, y, width, height } = range.getBoundingClientRect();
-      return { x, y, width, height };
-    }
-    return null;
-  });
-  const middle = { x: reply!.x + reply!.width / 2, y: reply!.y + reply!.height / 2 };
+  const reply = await textBox(editorIn(theirs(b)), '晚上又补了一段。');
+  const middle = { x: (reply.left + reply.right) / 2, y: (reply.top + reply.bottom) / 2 };
 
   // The mouse moved on to the evening passage: the label goes and the hover looks at its
   // round; resting there holds the wheel again, from that round.
@@ -223,24 +258,7 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(0);
   await expect(theirs(b).locator('.round-current')).toHaveCount(0);
 
-  /** The box of the character at `at` in the first text holding `text`, in the window. */
-  const charBox = (text: string, at: number) =>
-    editorIn(theirs(b)).evaluate(
-      (root, [wanted, offset]) => {
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const start = node.textContent!.indexOf(wanted as string);
-          if (start < 0) continue;
-          const range = document.createRange();
-          range.setStart(node, start + (offset as number));
-          range.setEnd(node, start + (offset as number) + 1);
-          const { left, right, top, bottom } = range.getBoundingClientRect();
-          return { left, right, top, bottom };
-        }
-        throw new Error(`no text ${wanted}`);
-      },
-      [text, at] as const,
-    );
+  const charBox = (text: string, at: number) => textBox(editorIn(theirs(b)), text, at, at + 1);
   const off = async () => {
     await b.mouse.move(0, 0);
     await b.keyboard.press('Escape');
@@ -276,9 +294,9 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   await expect(theirs(b).locator('.round-current')).toHaveCount(0);
 
   // A drag that selects text looks at the rounds selected.
-  await b.mouse.move(reply!.x + 2, reply!.y + reply!.height / 2);
+  await b.mouse.move(reply.left + 2, middle.y);
   await b.mouse.down();
-  await b.mouse.move(reply!.x + reply!.width - 2, reply!.y + reply!.height / 2, { steps: 5 });
+  await b.mouse.move(reply.right - 2, middle.y, { steps: 5 });
   await b.mouse.up();
   await b.mouse.move(0, 0);
   await expect.poll(() => tinted()).toBe(EVENING);
