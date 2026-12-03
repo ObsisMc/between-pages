@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { ROUND_REST_MS } from '@between-pages/collab';
 import { stateOf } from '../../test/day-text.ts';
 import { DayText, decodeText, visibleOthers } from './index.ts';
 
@@ -172,5 +173,332 @@ describe('visibleOthers', () => {
     } finally {
       delete (Range.prototype as Partial<Range>).getBoundingClientRect;
     }
+  });
+});
+
+describe('round numbers', () => {
+  const runs = decodeText(
+    stateOf([
+      [1, ME, '早上写了一段。\n'],
+      [2, THEM, '抱抱'],
+    ]),
+  );
+  const numbers = (container: HTMLElement) =>
+    [...container.querySelectorAll('.round-mark')].map((el) => [
+      el.textContent,
+      el.getAttribute('aria-label'),
+      el.classList.contains('round-mark-enter'),
+    ]);
+
+  it('[adr:text-round-numbers#9] ends each passage in its number with the text, fading only later changes', () => {
+    const rounds = [
+      { client: 1, clock: 0, length: 8, key: 0 },
+      { client: 2, clock: 0, length: 2, key: 4 },
+    ];
+    const { container, rerender } = render(
+      <DayText runs={runs} readerId={ME} authorClass={authorClass} rounds={rounds} />,
+    );
+    expect(numbers(container)).toEqual([
+      ['1', '第 1 轮', false],
+      ['2', '第 2 轮', false],
+    ]);
+    // Before the line break, and the text itself has no number in it.
+    expect(container.querySelector('.round-mark')!.previousSibling?.textContent).toBe(
+      '早上写了一段。',
+    );
+    expect(
+      [...container.querySelectorAll('[data-client]')].map((el) => el.textContent).join(''),
+    ).toBe('早上写了一段。\n抱抱');
+
+    rerender(
+      <DayText
+        runs={runs}
+        readerId={ME}
+        authorClass={authorClass}
+        rounds={[
+          { client: 1, clock: 0, length: 8, key: 5 },
+          { client: 2, clock: 0, length: 2, key: 4 },
+        ]}
+      />,
+    );
+    expect(numbers(container)).toEqual([
+      ['2', '第 2 轮', true],
+      ['1', '第 1 轮', true],
+    ]);
+  });
+
+  /** Three rounds: mine in the morning, theirs at noon, mine in the evening. */
+  function threeRounds(props: Partial<Parameters<typeof DayText>[0]> = {}) {
+    const three = decodeText(
+      stateOf([
+        [1, ME, '早上写的。'],
+        [2, THEM, '中午回的'],
+        [3, ME, '晚上补的。'],
+      ]),
+    );
+    const view = render(
+      <DayText
+        runs={three}
+        readerId={ME}
+        authorClass={authorClass}
+        rounds={[
+          { client: 1, clock: 0, length: 5, key: 0 },
+          { client: 2, clock: 0, length: 4, key: 1 },
+          { client: 3, clock: 0, length: 5, key: 2 },
+        ]}
+        {...props}
+      />,
+    );
+    const { container } = view;
+    const piece = (text: string) =>
+      [...container.querySelectorAll('[data-round]')].find((el) => el.textContent === text)!;
+    const looked = () => ({
+      current: [...container.querySelectorAll('.round-current')].map((el) => el.textContent),
+      shown: [...container.querySelectorAll('.round-mark-shown')].map((el) => el.textContent),
+    });
+    const label = () => container.querySelector('.round-step-label-shown')?.textContent ?? null;
+    return { ...view, piece, looked, label };
+  }
+  const NOTHING = { current: [], shown: [] };
+  const ROUND = {
+    1: { current: ['早上写的。'], shown: ['1'] },
+    2: { current: ['中午回的'], shown: ['2'] },
+    3: { current: ['晚上补的。'], shown: ['3'] },
+  };
+
+  it('[adr:text-round-numbers#9] looks at the rounds of the characters selected, not of a piece only touched or a line break', () => {
+    const { container } = render(
+      <DayText
+        runs={decodeText(
+          stateOf([
+            [1, ME, '早上写的。'],
+            [2, THEM, '\n中午回的'],
+          ]),
+        )}
+        readerId={ME}
+        authorClass={authorClass}
+        rounds={[
+          { client: 1, clock: 0, length: 5, key: 0 },
+          { client: 2, clock: 0, length: 5, key: 1 },
+        ]}
+      />,
+    );
+    const text = (wanted: string) =>
+      [...container.querySelectorAll('[data-round]')].find((el) => el.textContent === wanted)!
+        .firstChild!;
+    const current = () =>
+      [...container.querySelectorAll('.round-current')].map((el) => el.textContent);
+    const select = (range: Range) => {
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      act(() => void document.dispatchEvent(new Event('selectionchange')));
+    };
+    // From the very end of the morning's text into the noon reply: only the reply's round.
+    const fromEnd = document.createRange();
+    fromEnd.setStart(text('早上写的。'), 5);
+    fromEnd.setEnd(text('\n中午回的'), 3);
+    select(fromEnd);
+    expect(current()).toEqual(['\n中午回的']);
+    // The morning's line with the line break after it: only the morning's round.
+    const line = document.createRange();
+    line.setStart(text('早上写的。'), 0);
+    line.setEnd(text('\n中午回的'), 1);
+    select(line);
+    expect(current()).toEqual(['早上写的。']);
+    getSelection()!.removeAllRanges();
+    act(() => void document.dispatchEvent(new Event('selectionchange')));
+  });
+
+  it('[adr:text-round-numbers#9] shows numbers only for the rounds looked at: by mouse, tap or selection', () => {
+    const { container, piece, looked } = threeRounds();
+    expect(container.querySelectorAll('.round-mark')).toHaveLength(3);
+    expect(looked()).toEqual(NOTHING);
+
+    // The mouse over the middle round: that round alone, with its number.
+    fireEvent.pointerMove(piece('中午回的'));
+    expect(looked()).toEqual(ROUND[2]);
+    fireEvent.pointerLeave(container.querySelector('.day-text')!);
+    expect(looked()).toEqual(NOTHING);
+
+    // A finger has no hover; a tap stays until a press outside.
+    fireEvent.pointerMove(piece('晚上补的。'), { pointerType: 'touch' });
+    expect(looked()).toEqual(NOTHING);
+    fireEvent.click(piece('早上写的。'), { detail: 1 });
+    expect(looked()).toEqual(ROUND[1]);
+    fireEvent.pointerDown(document.body);
+    expect(looked()).toEqual(NOTHING);
+
+    // A selection from the first round into the second looks at both.
+    const range = document.createRange();
+    range.setStart(piece('早上写的。').firstChild!, 2);
+    range.setEnd(piece('中午回的').firstChild!, 1);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    act(() => void document.dispatchEvent(new Event('selectionchange')));
+    expect(looked()).toEqual({ current: ['早上写的。', '中午回的'], shown: ['1', '2'] });
+    getSelection()!.removeAllRanges();
+    act(() => void document.dispatchEvent(new Event('selectionchange')));
+    expect(looked()).toEqual(NOTHING);
+  });
+
+  it('[adr:rest-then-wheel-rounds#1] [adr:rest-then-wheel-rounds#2] [adr:rest-then-wheel-rounds#3] steps rounds by the wheel once the mouse rested, else scrolls', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const onRoundStep = vi.fn();
+      const onRoundCount = vi.fn();
+      const { piece, looked, label } = threeRounds({ onRoundStep, onRoundCount });
+      expect(onRoundCount).toHaveBeenLastCalledWith(3);
+      const at = { clientX: 100, clientY: 40 };
+      const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+      fireEvent.pointerMove(piece('中午回的'), at);
+      expect(looked()).toEqual(ROUND[2]);
+      // Before it rested the wheel scrolls, and scrolling starts the rest again.
+      wait(ROUND_REST_MS - 100);
+      expect(fireEvent.wheel(piece('中午回的'), { deltaY: 100, ...at })).toBe(true);
+      wait(ROUND_REST_MS - 100);
+      expect(label()).toBeNull();
+      wait(100);
+      expect(label()).toBe('第 2 轮 / 共 3');
+      expect(onRoundStep).not.toHaveBeenCalled();
+
+      // Down is later; the page does not scroll, and at the last round nothing changes.
+      expect(fireEvent.wheel(piece('中午回的'), { deltaY: 100, ...at })).toBe(false);
+      expect(looked()).toEqual(ROUND[3]);
+      expect(label()).toBe('第 3 轮 / 共 3');
+      expect(fireEvent.wheel(piece('中午回的'), { deltaY: 100, ...at })).toBe(false);
+      expect(looked()).toEqual(ROUND[3]);
+      expect(onRoundStep).toHaveBeenCalled();
+      // The mouse barely moving over another round keeps the held one, before the hover.
+      fireEvent.pointerMove(piece('早上写的。'), { clientX: 104, clientY: 44 });
+      expect(looked()).toEqual(ROUND[3]);
+      fireEvent.wheel(piece('中午回的'), { deltaY: -100, ...at });
+      fireEvent.wheel(piece('中午回的'), { deltaY: -100, ...at });
+      expect(looked()).toEqual(ROUND[1]);
+
+      // Moved away: the hover shows again, the label goes, the wheel scrolls.
+      const away = { clientX: 140, clientY: 40 };
+      fireEvent.pointerMove(piece('晚上补的。'), away);
+      expect(looked()).toEqual(ROUND[3]);
+      expect(label()).toBeNull();
+      expect(fireEvent.wheel(piece('晚上补的。'), { deltaY: 100, ...away })).toBe(true);
+      // Resting there holds again from its round; Escape ends that until the mouse moves.
+      wait(ROUND_REST_MS);
+      expect(label()).toBe('第 3 轮 / 共 3');
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(label()).toBeNull();
+      expect(fireEvent.wheel(piece('晚上补的。'), { deltaY: -100, ...away })).toBe(true);
+      wait(ROUND_REST_MS);
+      expect(label()).toBeNull();
+      fireEvent.pointerLeave(piece('晚上补的。').parentElement!);
+      expect(looked()).toEqual(NOTHING);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('[adr:rest-then-wheel-rounds#4] never holds the wheel on an unnumbered character', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const { container, label } = threeRounds({});
+      const text = container.querySelector<HTMLElement>('.day-text')!;
+      fireEvent.pointerMove(text, { clientX: 300, clientY: 90 });
+      act(() => void vi.advanceTimersByTime(2 * ROUND_REST_MS));
+      expect(label()).toBeNull();
+      expect(fireEvent.wheel(text, { deltaY: 100, clientX: 300, clientY: 90 })).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** A touch event at `x` on `target`, as a finger on a phone sends it. */
+  const touch = (type: string, target: Element, x: number, y = 10) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    const point = { clientX: x, clientY: y, target };
+    Object.defineProperty(event, 'touches', { value: type === 'touchend' ? [] : [point] });
+    act(() => void target.dispatchEvent(event));
+    return event;
+  };
+
+  it('[adr:text-round-numbers#10] drags sideways through the rounds from the one under the finger, until it lifts', () => {
+    const { piece, looked, label } = threeRounds();
+    const noon = piece('中午回的');
+    touch('touchstart', noon, 200);
+    expect(touch('touchmove', noon, 197).defaultPrevented).toBe(false);
+    // Sideways past 8 px: the round under the finger; each step left is a later one.
+    expect(touch('touchmove', noon, 190).defaultPrevented).toBe(true);
+    expect(looked()).toEqual(ROUND[2]);
+    expect(label()).toBe('第 2 轮 / 共 3');
+    touch('touchmove', noon, 170);
+    expect(looked()).toEqual(ROUND[3]);
+    touch('touchmove', noon, 240);
+    expect(looked()).toEqual(ROUND[1]);
+    touch('touchend', noon, 240);
+    expect(looked()).toEqual(NOTHING);
+    expect(label()).toBeNull();
+
+    // Down first is a scroll, left alone.
+    touch('touchstart', noon, 200);
+    expect(touch('touchmove', noon, 199, 30).defaultPrevented).toBe(false);
+    expect(touch('touchmove', noon, 150, 30).defaultPrevented).toBe(false);
+    expect(looked()).toEqual(NOTHING);
+  });
+
+  it('[adr:text-round-numbers#10] brings a stepped-to round into view only when it is wholly off it', () => {
+    layOut({ 早上写的: 0, '早上写的。': 0, 中午回的: 1, '晚上补的。': 200 });
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.textContent ?? '');
+    };
+    const { piece, looked } = threeRounds();
+    const noon = piece('中午回的');
+    touch('touchstart', noon, 200);
+    touch('touchmove', noon, 190);
+    expect(scrolled).toEqual([]);
+    touch('touchmove', noon, 230);
+    expect(looked()).toEqual(ROUND[1]);
+    expect(scrolled).toEqual([]);
+    touch('touchmove', noon, 160);
+    expect(looked()).toEqual(ROUND[3]);
+    expect(scrolled).toEqual(['晚上补的。']);
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it('moves a number back into the empty half of full-width punctuation only', () => {
+    const { container } = render(
+      <DayText
+        runs={runs}
+        readerId={ME}
+        authorClass={authorClass}
+        rounds={[
+          { client: 1, clock: 0, length: 8, key: 0 },
+          { client: 2, clock: 0, length: 2, key: 4 },
+        ]}
+      />,
+    );
+    // After "。" it moves back; after "抱" it keeps its gap.
+    expect(
+      [...container.querySelectorAll('.round-mark')].map((el) =>
+        el.classList.contains('round-mark-tucked'),
+      ),
+    ).toEqual([true, false]);
+  });
+
+  it('[adr:text-round-numbers#11] shows no numbers without the server’s keys or with one round', () => {
+    const { container, rerender } = render(
+      <DayText runs={runs} readerId={ME} authorClass={authorClass} />,
+    );
+    expect(numbers(container)).toEqual([]);
+    rerender(
+      <DayText
+        runs={runs}
+        readerId={ME}
+        authorClass={authorClass}
+        rounds={[
+          { client: 1, clock: 0, length: 8, key: 1 },
+          { client: 2, clock: 0, length: 2, key: 1 },
+        ]}
+      />,
+    );
+    expect(numbers(container)).toEqual([]);
   });
 });

@@ -177,6 +177,127 @@
     background-image: linear-gradient(transparent 52%, var(--highlight-kept) 52%);
   }
 
+  /* A passage's writing-round number (text-round-numbers D3, D5, D6): small, grey whoever
+     wrote it, above the right of the passage's last character. Out of the flow at its place
+     in the line, so it takes no width: showing or hiding it never moves the text. Hidden
+     until its round is looked at (`round-mark-shown`), and never pressed, selected or
+     copied: a press reaches the text under it. */
+  .round-mark {
+    position: absolute;
+    /* Tailwind's base raises every <sup> with `top`; here it would move the number away. */
+    top: auto;
+    color: color-mix(in srgb, var(--ink-soft) 85%, var(--ink));
+    font-family: var(--font-body);
+    font-size: 0.62em;
+    font-weight: normal;
+    line-height: 1;
+    white-space: nowrap;
+    transform: translate(0.1em, -0.15em);
+    opacity: 0;
+    transition: opacity 180ms ease-out;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .round-mark-shown {
+    opacity: 1;
+  }
+
+  /* After full-width punctuation, whose right half is empty (`tucksRoundNumber`). */
+  .round-mark-tucked {
+    transform: translate(-0.55em, -0.15em);
+  }
+
+  /* The rounds looked at (D5): one light grey, a whole line high, under any unread
+     highlighter; no other round is marked. */
+  .round-current {
+    background-color: color-mix(in srgb, var(--ink-soft) 16%, transparent);
+  }
+
+  /* Where a drag or the wheel stands, "第 2 轮 / 共 4" (D5 位置提示): it sticks to the top
+     of the text's visible part, `--round-step-top` below the top of what scrolls it, and
+     takes no height, so it never moves the text. */
+  .round-step-anchor {
+    position: sticky;
+    top: var(--round-step-top, 0.5rem);
+    z-index: 20;
+    height: 0;
+  }
+
+  .round-step-label {
+    position: absolute;
+    left: 50%;
+    width: max-content;
+    transform: translateX(-50%);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--paper);
+    padding: 0.1rem 0.7rem;
+    color: var(--ink-soft);
+    font-family: var(--font-body);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    opacity: 0;
+    transition: opacity 180ms ease-out;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .round-step-label-shown {
+    opacity: 1;
+  }
+
+  .round-hint-close:hover {
+    background: var(--line);
+  }
+
+  /* A number that appears fades in; one that changes fades over the old one, which sits on
+     top of it as it goes; one that goes fades out (D6, `ROUND_FADE_MS`). */
+  .round-mark-enter {
+    animation: round-in 180ms ease-out;
+  }
+
+  .round-mark-old {
+    position: absolute;
+    left: 0;
+    animation: round-out 180ms ease-out forwards;
+  }
+
+  .round-mark-leave {
+    animation: round-out 180ms ease-out forwards;
+  }
+
+  @keyframes round-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes round-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  /* Reduced motion switches at once: no fade, and nothing old or gone is drawn. */
+  @media (prefers-reduced-motion: reduce) {
+    .round-mark,
+    .round-step-label {
+      transition: none;
+    }
+
+    .round-mark-enter {
+      animation: none;
+    }
+
+    .round-mark-old,
+    .round-mark-leave {
+      display: none;
+    }
+  }
+
   /* A passage just jumped to (unread-and-day-page D4, space-records D8): two ochre pulses,
      then a fade to its mark, or to nothing where there is none, in `FLASH_MS` (3 s). Under
      reduced motion it only fades. The feed sets `data-flash`, which React leaves alone. */

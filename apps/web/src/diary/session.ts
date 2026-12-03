@@ -1,4 +1,5 @@
-import type { ClientBinding, ErrorCode, ReadRange } from '@between-pages/contracts';
+import { ROUND_GAP } from '@between-pages/collab';
+import type { ClientBinding, ErrorCode, ReadRange, RoundRange } from '@between-pages/contracts';
 import * as Y from 'yjs';
 import { ApiError, callApi } from '../api/client.ts';
 import {
@@ -8,6 +9,7 @@ import {
   type EditorBinding,
   type EditorOperation,
   type Refusal,
+  type RoundKeys,
 } from '../editor-binding/index.ts';
 import {
   JournalUnavailable,
@@ -63,6 +65,8 @@ export type DiaryState = {
   reopened?: string;
   /** "只看我的文字" is on: the other person's text is hidden and nothing can be edited. */
   ownOnly: boolean;
+  /** How many writing rounds the text shows, 0 for none (text-round-numbers D5). */
+  rounds: number;
   /** The diary's date, once the server has answered. */
   diaryDate?: string;
   /**
@@ -102,8 +106,40 @@ export type DiarySession = {
   hold(ownOnlyNext?: boolean): ReadingPosition | null;
   /** Scrolls so a held position's character is as far from the window's top as it was. */
   restore(position: ReadingPosition | null): void;
-  /** The character under a point of the window, by identity and author; null off the text. */
-  characterAt(left: number, top: number): { client: number; clock: number; author: string } | null;
+  /**
+   * The character under a point of the window, by identity and author, with its displayed
+   * writing round (null when it shows none); null off the text: between lines, past a
+   * line's end and below the text, as for the hover.
+   */
+  characterAt(
+    left: number,
+    top: number,
+  ): { client: number; clock: number; author: string; round: number | null } | null;
+  /** A character's displayed writing round, or null (text-round-numbers D5). */
+  roundOf(client: number, clock: number): number | null;
+  /** Looks at the round of a tapped character, or stops with null (D5); changes no text. */
+  highlightRound(character: { client: number; clock: number } | null): void;
+  /**
+   * Looks at the round of the character under the mouse at a point of the window, or stops
+   * with null (D5). Only a point on a character counts: between lines, past a line's end
+   * and below the text look at nothing.
+   */
+  hoverAt(point: { left: number; top: number } | null): void;
+  /**
+   * The round a drag from a point of the window starts at (D5): that of the character
+   * under it, else of the nearest numbered one; null off the text or without numbers.
+   */
+  roundUnder(point: { left: number; top: number }): number | null;
+  /** The displayed round of the character under a point of the window, null off one or unnumbered. */
+  roundAt(point: { left: number; top: number }): number | null;
+  /** How many rounds the text shows, 0 for none. */
+  roundCount(): number;
+  /** Looks at the round the wheel holds after the mouse rested, or stops with null (rest-then-wheel-rounds D1). */
+  holdRound(round: number | null): void;
+  /** Looks at a dragged round, or stops with null (D5 横拖). */
+  dragRound(round: number | null): void;
+  /** An IME composition is in progress in the editor: a click then shows nothing (D5). */
+  composing(): boolean;
   /**
    * Brings an unread passage to about a third from the top of the window and highlights it
    * briefly (D4): the first one, or the next one after the window, else (with `wrap`) the
@@ -189,6 +225,7 @@ export function createDiarySession({
   let state: DiaryState = {
     phase: 'opening',
     ownOnly: false,
+    rounds: 0,
     unstored: 0,
     storeFailed: false,
     drafts: [],
@@ -225,6 +262,21 @@ export function createDiarySession({
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
   /** Deltas that arrive while the editor is rebuilt, applied to the new one. */
   let arriving: Uint8Array[] | null = null;
+  /**
+   * The server's writing-round keys of the visible text (text-round-numbers D4), null while
+   * it sent none; and the key of the last commit that wrote text, with when it came by the
+   * monotonic clock, which this person's text the server has not keyed yet takes for up to
+   * `ROUND_GAP`, wherever it is written.
+   */
+  let roundRanges: RoundRange[] | null = null;
+  let lastRound: { key: number; at: number } | null = null;
+  const roundKeys: RoundKeys = {
+    ranges: () => roundRanges ?? [],
+    pending: () =>
+      lastRound && performance.now() - lastRound.at <= ROUND_GAP ? lastRound.key : null,
+  };
+  /** Shows the numbers once the server has given keys; they stay off without them. */
+  const showRounds = (target = editor) => target?.showRounds(roundRanges ? roundKeys : null);
 
   const set = (patch: Partial<DiaryState>) => {
     if (destroyed) return;
@@ -267,6 +319,7 @@ export function createDiarySession({
         void store();
       },
       onRefuse: (reason) => set({ refusal: { reason, count: (state.refusal?.count ?? 0) + 1 } }),
+      onRoundCount: (rounds) => set({ rounds }),
     });
     if (state.ownOnly) editor.setOwnTextOnly(true);
     showMarks(editor);
@@ -285,6 +338,7 @@ export function createDiarySession({
     for (const op of pending) editor.applyUpdate(op.update, authors);
     for (const delta of arriving) editor.applyUpdate(delta, authors);
     arriving = null;
+    showRounds(editor);
     editor.setEditable(state.save !== 'readonly' && state.save !== 'upgrade' && !state.closed);
   }
 
@@ -330,7 +384,7 @@ export function createDiarySession({
   }
 
   /** A frozen share as its partner may read it: shown read-only, never written to the journal. */
-  function mountFrozen(view: Baseline) {
+  function mountFrozen(view: Baseline & { rounds?: RoundRange[] }) {
     sender?.stop();
     sync?.close();
     sender = undefined;
@@ -339,13 +393,17 @@ export function createDiarySession({
     bind(view.bindings);
     const editor = newEditor();
     editor.applyUpdate(view.state, authors);
+    roundRanges = view.rounds ?? null;
+    showRounds(editor);
     editor.setEditable(false);
     set({ share: 'frozen', save: 'saved' });
   }
 
   /** The current state from the server: the own diary, or the partner's epoch and whether it is live. */
   async function serverBaseline(): Promise<
-    (Baseline & { share?: 'live' | 'frozen'; diaryDate: string }) | 'offline' | ErrorCode
+    | (Baseline & { share?: 'live' | 'frozen'; diaryDate: string; rounds?: RoundRange[] })
+    | 'offline'
+    | ErrorCode
   > {
     const bytes = (state: string) => Uint8Array.from(atob(state), (c) => c.charCodeAt(0));
     try {
@@ -375,6 +433,7 @@ export function createDiarySession({
           bindings: diary.bindings,
           share: diary.share,
           diaryDate: diary.diaryDate,
+          ...(diary.rounds ? { rounds: diary.rounds } : {}),
         };
       }
       const { diary } = await callApi('diary', { params: { diaryId } });
@@ -385,6 +444,7 @@ export function createDiarySession({
         state: bytes(diary.state),
         bindings: diary.bindings,
         diaryDate: diary.diaryDate,
+        ...(diary.rounds ? { rounds: diary.rounds } : {}),
       };
     } catch (error) {
       if (error instanceof ApiError && error.code !== 'INTERNAL') return error.code;
@@ -394,10 +454,13 @@ export function createDiarySession({
   }
 
   /** What the journal keeps of a server state: everything but the share's state and the date. */
-  const baselineOf = (server: Baseline & { share?: unknown; diaryDate?: string }): Baseline => {
+  const baselineOf = (
+    server: Baseline & { share?: unknown; diaryDate?: string; rounds?: unknown },
+  ): Baseline => {
     const baseline = { ...server };
     delete baseline.share;
     delete baseline.diaryDate;
+    delete baseline.rounds;
     return baseline;
   };
 
@@ -427,6 +490,17 @@ export function createDiarySession({
       knownSeq: seq,
       onCommits: (commits, bindings, broadcast) => {
         bind(bindings);
+        // Keys first, so the text they describe is numbered once, with them (D4, D6).
+        for (const commit of commits) {
+          if (commit.rounds) roundRanges = [...commit.rounds];
+          if (commit.roundKey === undefined) continue;
+          const key = commit.roundKey;
+          roundRanges = [
+            ...(roundRanges ?? []),
+            ...writtenBy(commit.delta).map((r) => ({ ...r, key })),
+          ];
+          lastRound = { key, at: performance.now() };
+        }
         if (commits.length > 0) set({ remoteChanges: state.remoteChanges + commits.length });
         const shown = !arriving;
         const apply = () => {
@@ -443,6 +517,8 @@ export function createDiarySession({
           arrivals.arrived(insertedBy(commits.map((c) => c.delta)), onScreen());
           showMarks();
         }
+        // The own text a commit confirmed changed no text here, only its key.
+        if (!arriving) showRounds();
         updateUnread();
         // A delta the journal fails to store is fetched again by the next catch-up.
         journal?.advance(diaryId, generationId, commits, bindings).catch(() => undefined);
@@ -460,6 +536,10 @@ export function createDiarySession({
         if (status === 'refused' && code && page && closeOn(code)) sender?.close(code);
       },
       onShared: (shared) => set({ shared }),
+      onRounds: (rounds) => {
+        roundRanges = rounds;
+        if (!arriving) showRounds();
+      },
       onCaret: (user, caret) =>
         editor?.showCaret(user, caret, {
           name: nameOf?.(user) ?? '',
@@ -563,6 +643,8 @@ export function createDiarySession({
         return await refreshDrafts();
       }
       await journal.switchTo(baselineOf(server), receiptOf);
+      roundRanges = server.rounds ?? null;
+      lastRound = null;
       const { baseline } = await journal.load(diaryId);
       if (destroyed || !baseline) return;
       generationId = baseline.generationId;
@@ -593,6 +675,7 @@ export function createDiarySession({
     }
     if (typeof server === 'object') {
       set({ diaryDate: server.diaryDate, ...(server.share ? { share: server.share } : {}) });
+      roundRanges = server.rounds ?? null;
       await journal.switchTo(baselineOf(server), receiptOf);
     } else if (server !== 'offline') return set({ phase: 'failed', failure: server });
     const { baseline } = await journal.load(diaryId);
@@ -675,6 +758,14 @@ export function createDiarySession({
   /** The unread passages in text order; none until the reader's coverage is known. */
   const unreadNow = (): Span[] =>
     editor && read ? unreadSpans(editor.othersCharacters(0, Infinity), read) : [];
+
+  /** Every character a committed delta inserts, by identity, whoever wrote it. */
+  const writtenBy = (delta: Uint8Array) =>
+    Y.decodeUpdate(delta).structs.flatMap((struct) =>
+      struct instanceof Y.Item && struct.content instanceof Y.ContentString
+        ? [{ client: struct.id.client, clock: struct.id.clock, length: struct.length }]
+        : [],
+    );
 
   /** The other person's characters the deltas insert, by identity. */
   const insertedBy = (deltas: Uint8Array[]): VisibleRun[] =>
@@ -829,15 +920,28 @@ export function createDiarySession({
       return true;
     },
     characterAt(left, top) {
-      if (!editor) return null;
-      const { view } = editor;
-      const pos = view.posAtCoords({ left, top });
-      if (!pos) return null;
-      // A boundary is returned; left of it means the character before was hit.
-      const index = pos.pos - 1;
-      const hitBefore = index > 0 && left < view.coordsAtPos(pos.pos).left;
-      return editor.characterAt(hitBefore ? index - 1 : index);
+      const hit = editor ? characterUnder(editor, { left, top }) : null;
+      return hit && { ...hit, round: editor!.roundOf(hit.client, hit.clock) };
     },
+    roundOf: (client, clock) => editor?.roundOf(client, clock) ?? null,
+    highlightRound: (character) => editor?.highlightRound(character),
+    hoverAt(point) {
+      if (!editor) return;
+      const hit = point && characterUnder(editor, point);
+      editor.hoverRound(hit && { client: hit.client, clock: hit.clock });
+    },
+    roundUnder(point) {
+      const hit = editor && characterUnder(editor, point);
+      return hit ? editor!.roundNear(hit.client, hit.clock) : null;
+    },
+    roundAt(point) {
+      const hit = editor && characterUnder(editor, point);
+      return hit ? editor!.roundOf(hit.client, hit.clock) : null;
+    },
+    roundCount: () => editor?.roundCount() ?? 0,
+    holdRound: (round) => editor?.holdRound(round),
+    dragRound: (round) => editor?.dragRound(round),
+    composing: () => editor?.view.composing ?? false,
     async deleteDrafts(draftIds) {
       for (const draftId of draftIds) await journal?.deleteDraft(draftId);
       await refreshDrafts();
@@ -860,4 +964,51 @@ export function createDiarySession({
       journal?.close();
     },
   };
+}
+
+/**
+ * The character whose glyph holds a point of the window, for the hover and the click alike:
+ * between lines, past a line's end and below the text there is none. A line break is never
+ * it: its box starts at the last character's right edge, and it opens the next passage.
+ */
+function characterUnder(editor: EditorBinding, point: { left: number; top: number }) {
+  const { view } = editor;
+  const pos = view.posAtCoords(point);
+  if (!pos) return null;
+  // The character on either side of the boundary returned.
+  const index = [pos.pos - 1, pos.pos - 2].find((at) => {
+    if (at < 0 || at + 2 > view.state.doc.content.size) return false;
+    if (view.state.doc.textBetween(at + 1, at + 2) === '\n') return false;
+    const rects = glyphOf(view, at)?.getClientRects() ?? [];
+    return [...rects].some(
+      (rect) =>
+        point.left >= rect.left &&
+        point.left <= rect.right &&
+        point.top >= rect.top &&
+        point.top <= rect.bottom,
+    );
+  });
+  return index === undefined ? null : editor.characterAt(index);
+}
+
+/**
+ * The text of the character at text index `at` as a DOM range. Measured on the text itself:
+ * `coordsAtPos` at a boundary next to a round number measures that small raised widget,
+ * moved into the punctuation before it.
+ */
+function glyphOf(view: EditorBinding['view'], at: number): Range | null {
+  const range = document.createRange();
+  const after = view.domAtPos(at + 2, -1);
+  if (after.node.nodeType === Node.TEXT_NODE && after.offset >= 1) {
+    range.setStart(after.node, after.offset - 1);
+    range.setEnd(after.node, after.offset);
+    return range;
+  }
+  const before = view.domAtPos(at + 1, 1);
+  if (before.node.nodeType === Node.TEXT_NODE && before.offset < before.node.textContent!.length) {
+    range.setStart(before.node, before.offset);
+    range.setEnd(before.node, before.offset + 1);
+    return range;
+  }
+  return null;
 }

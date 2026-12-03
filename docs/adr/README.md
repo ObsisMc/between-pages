@@ -43,7 +43,8 @@
 | [installable-pwa](./2026-11-18-installable-pwa.md) | 应用可以装到 iPhone 主屏幕，离线也能打开并说明离线，图标上的角标提示未读，不做推送 | 已实现 | 技术栈 | 7/9 部分 |
 | [read-marks-until-leaving](./2026-11-20-read-marks-until-leaving.md) | 读到的新字留一层浅色标记，直到离开「我们的日记」 | 已实现 | 领域 | 9/9 已完成 |
 | [email-preview-passages](./2026-12-01-email-preview-passages.md) | 「有新内容」邮件列出每篇日记里的每段新文字，各带前后最多 30 字的上下文，新文字合计约 500 字 | 已采纳 | 领域 | 5/5 已完成 |
-| [text-round-numbers](./2026-12-01-text-round-numbers.md) | 日记正文按写作的轮次在每段末尾标序号，双方看同一版本时序号一致 | 已采纳 | 领域 | 9/12 部分 |
+| [text-round-numbers](./2026-12-01-text-round-numbers.md) | 日记正文按写作的轮次在每段末尾标序号，双方看同一版本时序号一致 | 已实现 | 领域 | 12/12 已完成 |
+| [rest-then-wheel-rounds](./2026-12-03-rest-then-wheel-rounds.md) | 电脑上鼠标在字上停半秒后用滚轮换轮，点字不再显示写入时间 | 已实现 | 领域 | 4/5 部分 |
 <!-- adr-index:end -->
 
 ## 原则

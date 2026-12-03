@@ -171,6 +171,40 @@ describe('sync client', () => {
     expect(delivered.map((c) => c.seq)).toEqual([2, 3, 4]);
   });
 
+  it('[adr:text-round-numbers#11] passes on round keys: a catch-up’s before its commits, a commit’s with it', () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const heard: string[] = [];
+    const delivered: CommittedDelta[] = [];
+    clients.push(
+      createSyncClient({
+        diaryId: DIARY,
+        generationId: GENERATION,
+        knownSeq: 0,
+        onCommits: (commits) => {
+          heard.push(`commits ${commits.map((c) => c.seq).join(',')}`);
+          delivered.push(...commits);
+        },
+        onRounds: (rounds) => heard.push(`rounds ${rounds.length}`),
+        onStatus: () => undefined,
+      }),
+    );
+    const socket = FakeSocket.all.at(-1)!;
+    socket.open();
+    const range = { client: 7, clock: 0, length: 2, key: 3 };
+    socket.receive({ ...synced(1, [commit(1, [1])]), rounds: [range] });
+    socket.receive({ ...broadcast(commit(2, [2])), roundKey: 3 });
+    socket.receive({ ...broadcast(commit(3, [3])), rounds: [range, range] });
+    socket.receive(broadcast(commit(4, [4])));
+
+    expect(heard).toEqual(['rounds 1', 'commits 1', 'commits 2', 'commits 3', 'commits 4']);
+    expect(delivered.map((c) => [c.roundKey, c.rounds?.length])).toEqual([
+      [undefined, undefined],
+      [3, undefined],
+      [undefined, 2],
+      [undefined, undefined],
+    ]);
+  });
+
   it('[adr:read-marks-until-leaving#6] tells a broadcast commit from one a catch-up brings', async () => {
     const { socket, arrivals } = await live(1);
     socket().receive(broadcast(commit(2, [2])));

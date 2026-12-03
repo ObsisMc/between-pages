@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 
 // Kernel phase 4 through the real stack: opening a range while another device of the
 // same account is offline (K8), the undo that starts again in the new generation (K7),
-// and the partner's side of a shared diary (EDIT-13, EDIT-14, TIME-03, K11, K14).
+// and the partner's side of a shared diary (EDIT-13, EDIT-14, K11, K14).
 // A1 and A2 are two browser contexts of one account, so two devices with their own
 // IndexedDB; B is the partner. Failures are made at A1's socket; everything behind is real.
 const run = Date.now().toString(36);
@@ -186,7 +186,7 @@ test('K8 K7 opening while another device is offline: committed input stays text,
   expect(await partnerText(b, spaceId)).toBe('公开的字甲');
 });
 
-test('EDIT-13 EDIT-14 TIME-03 K11 the partner reads and writes a shared diary in real time, then keeps it read-only once it stops', async ({
+test('EDIT-13 EDIT-14 K11 the partner reads and writes a shared diary in real time, then keeps it read-only once it stops', async ({
   browser,
   browserName,
 }) => {
@@ -240,10 +240,6 @@ test('EDIT-13 EDIT-14 TIME-03 K11 the partner reads and writes a shared diary in
   await editor(a).click();
   await a.keyboard.press('ControlOrMeta+Home');
   await expect(b.locator(`.diary-editor .remote-caret[data-name="${name('pa')}"]`)).toBeVisible();
-
-  // TIME-03: a click names the author and the time written.
-  await b.locator('.diary-editor [class*="author-slot"]', { hasText: 'A的字' }).click();
-  await expect(b.locator('.author-info')).toContainText(`${name('pa')} 写于`);
 
   // EDIT-14: only the own text, read-only, then everything again.
   await b.getByLabel('只看我的文字').check();

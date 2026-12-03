@@ -37,12 +37,14 @@ function setup(state?: { server: Y.Doc; bindings: Map<number, string> }) {
   const operations: EditorOperation[] = [];
   const refusals: Refusal[] = [];
   const carets: (Caret | null)[] = [];
+  const roundCounts: number[] = [];
   const binding = createEditorBinding(place, {
     userId: ALICE,
     authorClass: (author) => SLOTS[author] ?? null,
     onCaret: (caret) => carets.push(caret),
     onOperation: (operation) => operations.push(operation),
     onRefuse: (refusal) => refusals.push(refusal),
+    onRoundCount: (count) => roundCounts.push(count),
   });
   if (state) binding.applyUpdate(Y.encodeStateAsUpdate(server), bindings);
   const { view } = binding;
@@ -54,6 +56,7 @@ function setup(state?: { server: Y.Doc; bindings: Map<number, string> }) {
     operations,
     refusals,
     carets,
+    roundCounts,
     server,
     bindings,
     text: () => view.state.doc.textContent,
@@ -1024,5 +1027,282 @@ describe('written time', () => {
     editor.type('y');
 
     expect(times(editor)).toEqual(['09:00:00', '09:00:00', '09:00:05', '09:00:06']);
+  });
+});
+
+describe('writing rounds', () => {
+  const numbers = (editor: ReturnType<typeof setup>) =>
+    [...editor.view.dom.querySelectorAll('.round-mark:not(.round-mark-leave)')].map(
+      (el) => el.firstChild?.textContent,
+    );
+  const clientOf = (editor: ReturnType<typeof setup>, user: string) =>
+    [...editor.bindings].find(([, owner]) => owner === user)![0];
+  /** Keys by author: every committed character of one author takes one key. */
+  const keysBy = (editor: ReturnType<typeof setup>, keys: Record<string, number>) =>
+    authorRuns(editor.server, editor.bindings).map((run) => ({
+      client: run.client,
+      clock: run.clock,
+      length: run.text.length,
+      key: keys[run.author]!,
+    }));
+  const show = (
+    editor: ReturnType<typeof setup>,
+    keys: Record<string, number>,
+    pending: number | null = null,
+  ) => {
+    const ranges = keysBy(editor, keys);
+    editor.binding.showRounds({ ranges: () => ranges, pending: () => pending });
+  };
+
+  it('[adr:text-round-numbers#5] numbers each passage by round, none for one round, and adds no text', () => {
+    const editor = alongsideBob(); // 今天很累，抱抱！
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    expect(numbers(editor)).toEqual(['1', '2']);
+    const first = editor.view.dom.querySelector('.round-mark')!;
+    expect(first.getAttribute('aria-label')).toBe('第 1 轮');
+    expect(first.previousSibling?.textContent).toBe('今天很累，');
+    expect(editor.text()).toBe('今天很累，抱抱！');
+    // Both passages end in full-width punctuation, so both numbers move back into it.
+    expect(
+      [...editor.view.dom.querySelectorAll('.round-mark')].map((el) =>
+        el.classList.contains('round-mark-tucked'),
+      ),
+    ).toEqual([true, true]);
+
+    show(editor, { [ALICE]: 0, [BOB]: 0 });
+    expect(numbers(editor)).toEqual([]);
+  });
+
+  it('[adr:text-round-numbers#1] gives own unconfirmed text the last commit’s key, never its neighbour’s', () => {
+    const editor = setup();
+    editor.type('第一段很长的文字');
+    editor.commit();
+    editor.bob((text) => text.insert(8, '回复的话'));
+    const ranges = keysBy(editor, { [ALICE]: 0, [BOB]: 1 });
+    let pending: number | null = 4;
+    editor.binding.showRounds({ ranges: () => ranges, pending: () => pending });
+    editor.select(3);
+    editor.type('补写的新内容');
+    // Written in the middle of the old passage, it is the newest round, not the old one.
+    expect(numbers(editor)).toEqual(['1', '3', '1', '2']);
+
+    // Without a recent commit the new text waits unnumbered, inside the old passage.
+    pending = null;
+    editor.binding.showRounds({ ranges: () => ranges, pending: () => pending });
+    expect(numbers(editor)).toEqual(['1', '2']);
+  });
+
+  /** The text of the pieces tinted as looked at, and the numbers shown, in text order. */
+  const looked = (editor: ReturnType<typeof setup>) => ({
+    current: [...editor.view.dom.querySelectorAll('.round-current')]
+      .map((el) => el.textContent)
+      .join(''),
+    shown: [...editor.view.dom.querySelectorAll('.round-mark-shown')].map(
+      (el) => el.firstChild?.textContent,
+    ),
+  });
+  const NOTHING = { current: '', shown: [] };
+  const ALICES = { current: '今天很累，', shown: ['1'] };
+  const BOBS = { current: '抱抱！', shown: ['2'] };
+  const selectAll = (editor: ReturnType<typeof setup>) => {
+    const range = document.createRange();
+    range.selectNodeContents(editor.view.dom);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  };
+  const unselect = () => {
+    getSelection()!.removeAllRanges();
+    document.dispatchEvent(new Event('selectionchange'));
+  };
+
+  it('[adr:text-round-numbers#9] counts no round for a selected line break, which opens the next passage', () => {
+    const editor = setup();
+    editor.type('今天很累，');
+    editor.commit();
+    editor.bob((text) => text.insert(5, '\n抱抱！'));
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    // Her whole line with its line break, as Home then Shift+Down selects it.
+    const walker = document.createTreeWalker(editor.view.dom, NodeFilter.SHOW_TEXT);
+    let lineBreak: Text | null = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode())
+      if (node.textContent!.includes('\n')) lineBreak = node as Text;
+    const range = document.createRange();
+    range.setStart(editor.view.dom, 0);
+    range.setEnd(lineBreak!, lineBreak!.textContent!.indexOf('\n') + 1);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+    expect(looked(editor)).toEqual({ current: '今天很累，', shown: ['1'] });
+    unselect();
+  });
+
+  it('[adr:text-round-numbers#9] hides the numbers until a round is looked at, then tints that round only', () => {
+    const editor = alongsideBob(); // 今天很累，抱抱！
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    const alice = { client: clientOf(editor, ALICE), clock: 0 };
+    const bob = { client: clientOf(editor, BOB), clock: 0 };
+    expect(numbers(editor)).toEqual(['1', '2']);
+    expect(looked(editor)).toEqual(NOTHING);
+
+    // A tap on Bob's reply: his round alone, with its number, never Alice's beside it.
+    editor.binding.highlightRound(bob);
+    expect(looked(editor)).toEqual(BOBS);
+    expect(editor.text()).toBe('今天很累，抱抱！');
+
+    // The mouse over Alice's text looks at her round instead, until it leaves.
+    editor.binding.hoverRound(alice);
+    expect(looked(editor)).toEqual(ALICES);
+    editor.binding.hoverRound(null);
+    expect(looked(editor)).toEqual(BOBS);
+
+    // A selection over both rounds looks at both; without it the tap shows again.
+    selectAll(editor);
+    expect(looked(editor)).toEqual({ current: '今天很累，抱抱！', shown: ['1', '2'] });
+    unselect();
+    expect(looked(editor)).toEqual(BOBS);
+  });
+
+  it('[adr:rest-then-wheel-rounds#2] looks at the held round before a selection, the hover and the click', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    const alice = { client: clientOf(editor, ALICE), clock: 0 };
+    const bob = { client: clientOf(editor, BOB), clock: 0 };
+    expect(editor.binding.roundCount()).toBe(2);
+    expect(editor.roundCounts).toEqual([2]);
+
+    editor.binding.highlightRound(bob);
+    editor.binding.hoverRound(bob);
+    editor.binding.holdRound(1);
+    expect(looked(editor)).toEqual(ALICES);
+    selectAll(editor);
+    expect(looked(editor)).toEqual(ALICES);
+
+    // The hold ended: the selection, the hover and the click come first again in turn.
+    editor.binding.holdRound(null);
+    expect(looked(editor).shown).toEqual(['1', '2']);
+    unselect();
+    expect(looked(editor)).toEqual(BOBS);
+    editor.binding.hoverRound(alice);
+    expect(looked(editor)).toEqual(ALICES);
+    editor.binding.hoverRound(null);
+    expect(looked(editor)).toEqual(BOBS);
+
+    // Escape and typing end the hold.
+    editor.binding.holdRound(1);
+    editor.press('Escape');
+    expect(looked(editor)).toEqual(NOTHING);
+    editor.binding.holdRound(2);
+    editor.select(0);
+    editor.type('嗯');
+    expect(looked(editor)).toEqual(NOTHING);
+  });
+
+  it('[adr:text-round-numbers#9] looks at a dragged round before everything, until it ends', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    const bob = { client: clientOf(editor, BOB), clock: 0 };
+    editor.binding.highlightRound(bob);
+    editor.binding.holdRound(2);
+    selectAll(editor);
+    editor.binding.dragRound(1);
+    expect(looked(editor)).toEqual(ALICES);
+    editor.binding.dragRound(null);
+    expect(looked(editor)).toEqual(BOBS);
+    editor.binding.holdRound(null);
+    unselect();
+  });
+
+  it('starts a drag on an unnumbered character from the nearest numbered round', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    const bob = clientOf(editor, BOB);
+    expect(editor.binding.roundNear(bob, 1)).toBe(2);
+    // A comma Alice added later inside her text, too short to take a number of its own.
+    editor.select(2);
+    editor.type('，');
+    editor.commit();
+    const comma = authorRuns(editor.server, editor.bindings).find((run) => run.text === '，')!;
+    const ranges = [
+      ...keysBy(editor, { [ALICE]: 0, [BOB]: 1 }).filter((r) => r.clock !== comma.clock),
+      { client: comma.client, clock: comma.clock, length: 1, key: 2 },
+    ];
+    editor.binding.showRounds({ ranges: () => ranges, pending: () => null });
+    expect(editor.binding.roundOf(comma.client, comma.clock)).toBeNull();
+    expect(editor.binding.roundNear(comma.client, comma.clock)).toBe(1);
+
+    show(editor, { [ALICE]: 0, [BOB]: 0 });
+    expect(editor.binding.roundNear(bob, 0)).toBeNull();
+    expect(editor.binding.roundCount()).toBe(0);
+    expect(editor.roundCounts).toEqual([2, 0]);
+  });
+
+  it('[adr:text-round-numbers#8] looks at a tapped round until typing, Escape or a press outside', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    const bob = { client: clientOf(editor, BOB), clock: 0 };
+
+    editor.binding.highlightRound(bob);
+    expect(looked(editor).current).toBe('抱抱！');
+    expect(editor.binding.roundOf(bob.client, 1)).toBe(2);
+
+    editor.select(0);
+    editor.type('嗯');
+    expect(looked(editor)).toEqual(NOTHING);
+
+    editor.binding.highlightRound(bob);
+    editor.press('Escape');
+    expect(looked(editor)).toEqual(NOTHING);
+
+    editor.binding.highlightRound(bob);
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(looked(editor)).toEqual(NOTHING);
+  });
+
+  it('[adr:text-round-numbers#9] shows the first numbers at once and fades later changes', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    expect(editor.view.dom.querySelectorAll('.round-mark-enter')).toHaveLength(0);
+
+    // Bob's text now counts as the earlier round: both numbers change.
+    show(editor, { [ALICE]: 5, [BOB]: 3 });
+    expect(numbers(editor)).toEqual(['2', '1']);
+    const old = [...editor.view.dom.querySelectorAll('.round-mark-old')].map(
+      (el) => el.textContent,
+    );
+    expect(old).toEqual(['1', '2']);
+
+    // One round left: the numbers go, fading out where they were.
+    show(editor, { [ALICE]: 3, [BOB]: 3 });
+    expect(numbers(editor)).toEqual([]);
+    expect(editor.view.dom.querySelectorAll('.round-mark-leave')).toHaveLength(2);
+  });
+
+  it('[adr:text-round-numbers#10] takes the number beside the caret away while an IME composes', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    const bobsNumber = editor.view.dom.querySelectorAll('.round-mark')[1];
+    const emitted = editor.operations.length;
+    editor.select(5); // right before Alice's number
+    const compose = (type: string) =>
+      editor.view.dom.dispatchEvent(new CompositionEvent(type, { bubbles: true }));
+    compose('compositionstart');
+    const { view } = editor;
+    view.dispatch(view.state.tr.insertText('n'));
+    expect(numbers(editor)).toEqual(['2']);
+    expect(editor.view.dom.querySelector('.round-mark')).toBe(bobsNumber);
+    expect(editor.operations).toHaveLength(emitted);
+
+    compose('compositionend');
+    view.dispatch(view.state.tr.insertText('嗯', 6, 7).setMeta('composition', 1));
+    expect(editor.text()).toBe('今天很累，嗯抱抱！');
+    expect(numbers(editor)).toEqual(['1', '2']);
+  });
+
+  it('hides the other person’s numbers with their text and keeps the own ones', () => {
+    const editor = alongsideBob();
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    editor.binding.setOwnTextOnly(true);
+    expect(numbers(editor)).toEqual(['1']);
   });
 });
