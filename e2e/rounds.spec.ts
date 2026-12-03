@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import pg from 'pg';
+import { devLogin } from './login.ts';
 
 // Writing-round numbers through the real stack (text-round-numbers D3–D6): A shares every
 // date with B. A pause of over 30 minutes is made by moving the server's receipt time of
@@ -21,8 +22,7 @@ test.afterEach(async ({ browser }) => {
 async function signedIn(browser: Browser, name: string, touch = false): Promise<Page> {
   const page = await (await browser.newContext({ hasTouch: touch })).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }

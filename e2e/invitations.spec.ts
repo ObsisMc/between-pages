@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devLogin } from './login.ts';
 
 // Invitations addressed to a Google email through the real stack (in-app-invitation-by-email
 // 验收标准). The dev issuer signs `<name>` in as `<name>@dev.local`, verified. Names carry the
@@ -14,8 +15,7 @@ test.afterEach(async ({ browser }) => {
 async function signedIn(browser: Browser, name: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }

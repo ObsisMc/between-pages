@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
 import * as Y from 'yjs';
+import { devLogin } from './login.ts';
 
 // Kernel phase 3 through the real stack in Chromium, Firefox and WebKit: the diary screen
 // (the day editor in the diary page's main area, and the old single-diary link), IndexedDB journal, Web Lock sender and sync socket against the API and PostgreSQL.
@@ -14,10 +15,9 @@ test.afterEach(async ({ browser }) => {
   await Promise.all(browser.contexts().map((context) => context.close()));
 });
 
-async function devLogin(page: Page, name: string) {
+async function signIn(page: Page, name: string) {
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page).toHaveURL(/\/$/);
 }
 
@@ -77,7 +77,7 @@ async function serverText(page: Page, diaryId: string): Promise<string> {
 async function signedInPage(browser: Browser, name: string) {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await devLogin(page, name);
+  await signIn(page, name);
   return page;
 }
 
@@ -118,7 +118,7 @@ test('SAVE-01 DATE-02 writes today, saves to the server and finds it again', asy
   page,
   browserName,
 }) => {
-  await devLogin(page, `writer-${browserName}-${run}`);
+  await signIn(page, `writer-${browserName}-${run}`);
   const diaryId = await writeToday(page);
   await typeAtEnd(page, '今天很累，但是想到你就开心了。');
   await saved(page);
@@ -132,7 +132,7 @@ test('SAVE-01 DATE-02 writes today, saves to the server and finds it again', asy
 });
 
 test('DATE-06 opens a past date as its own diary', async ({ page, browserName }) => {
-  await devLogin(page, `backfill-${browserName}-${run}`);
+  await signIn(page, `backfill-${browserName}-${run}`);
   const today = await writeToday(page);
   await openDate(page, '2026-10-05');
   await page.getByRole('button', { name: '写这天' }).click();
@@ -147,7 +147,7 @@ test('DATE-07 lists the own diaries in the feed, newest first, in full, and open
   browserName,
 }) => {
   test.setTimeout(60_000);
-  await devLogin(page, `cards-${browserName}-${run}`);
+  await signIn(page, `cards-${browserName}-${run}`);
   await writeToday(page);
   const today = page.url().split('/').at(-1)!;
   await typeAtEnd(page, '今天的第一行\n第二行');
@@ -207,7 +207,7 @@ test('SAVE-02 keeps input written while disconnected across a reload and sends i
   page,
   browserName,
 }) => {
-  await devLogin(page, `offline-${browserName}-${run}`);
+  await signIn(page, `offline-${browserName}-${run}`);
   const sync = await socketSwitch(page);
   const diaryId = await writeToday(page);
   await saved(page);
@@ -227,7 +227,7 @@ test('SAVE-03 resends a batch whose ACK was lost and commits it once', async ({
   page,
   browserName,
 }) => {
-  await devLogin(page, `ack-${browserName}-${run}`);
+  await signIn(page, `ack-${browserName}-${run}`);
   const sync = await socketSwitch(page);
   const diaryId = await writeToday(page);
   await saved(page);
@@ -249,7 +249,7 @@ test('SAVE-07 SAVE-11 keeps a refused batch as a recovery draft, never as text',
   page,
   browserName,
 }) => {
-  await devLogin(page, `refused-${browserName}-${run}`);
+  await signIn(page, `refused-${browserName}-${run}`);
   const sync = await socketSwitch(page);
   const diaryId = await writeToday(page);
   await saved(page);
@@ -291,7 +291,7 @@ test('stays read-only in a browser without Web Locks', async ({ page, browserNam
   await page.addInitScript(() => {
     Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined });
   });
-  await devLogin(page, `readonly-${browserName}-${run}`);
+  await signIn(page, `readonly-${browserName}-${run}`);
   await writeToday(page);
   await expect(status(page)).toHaveText('只读：这个浏览器无法安全保存，请升级浏览器');
   await expect(editor(page)).toHaveAttribute('contenteditable', 'false');
@@ -303,7 +303,7 @@ test('EDIT-16 previews the own history read-only and returns to the current text
 }) => {
   // A history point closes once the server sees no commit for HISTORY_IDLE_MS (3 s here,
   // two minutes in production, kernel D6); the open panel shows it without reopening.
-  await devLogin(page, `history-${browserName}-${run}`);
+  await signIn(page, `history-${browserName}-${run}`);
   const diaryId = await writeToday(page);
   await page.getByRole('button', { name: '历史' }).click();
   const panel = page.getByRole('complementary', { name: '历史版本' });

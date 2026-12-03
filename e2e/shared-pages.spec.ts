@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devLogin } from './login.ts';
 
 // Shared pages through the real stack (shared-pages ADR): two people in two browsers on one
 // page. Names carry the browser and a per-run suffix.
@@ -11,8 +12,7 @@ test.afterEach(async ({ browser }) => {
 async function signedIn(browser: Browser, name: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }
@@ -30,6 +30,27 @@ async function bound(browser: Browser, browserName: string, tag: string) {
 }
 
 const editor = (page: Page) => page.locator('.diary-editor').getByRole('textbox');
+
+/**
+ * Selects the focused editor's text and returns once ProseMirror has taken the selection.
+ * The editor learns of it from `selectionchange`, so a key pressed before that event acts at
+ * the old caret. The listener is in place before the keys, and only an event that sees the
+ * new selection counts: one still queued from an earlier caret move does not.
+ */
+async function selectAll(page: Page) {
+  await page.evaluate(() => {
+    (window as { selected?: Promise<void> }).selected = new Promise<void>((resolve) => {
+      const changed = () => {
+        if (document.getSelection()?.isCollapsed ?? true) return;
+        document.removeEventListener('selectionchange', changed);
+        resolve();
+      };
+      document.addEventListener('selectionchange', changed);
+    });
+  });
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.evaluate(() => (window as { selected?: Promise<void> }).selected);
+}
 
 async function newPage(page: Page, title: string) {
   await page.goto('/shared-pages');
@@ -64,15 +85,7 @@ test('[adr:shared-pages#1] [adr:shared-pages#9] two people write one page and se
   // B's own words go; a selection over A's is refused and changes nothing.
   for (let i = 0; i < 2; i += 1) await b.keyboard.press('Backspace');
   await expect(editor(a)).toHaveText('机票');
-  // The editor learns of the selection from this event, so Backspace must not overtake it.
-  const selected = b.evaluate(
-    () =>
-      new Promise<void>((resolve) =>
-        document.addEventListener('selectionchange', () => resolve(), { once: true }),
-      ),
-  );
-  await b.keyboard.press('ControlOrMeta+a');
-  await selected;
+  await selectAll(b);
   await b.keyboard.press('Backspace');
   await expect(b.getByRole('alert').filter({ hasText: '不能修改或删除对方写的字' })).toBeVisible();
   await expect(editor(a)).toHaveText('机票');

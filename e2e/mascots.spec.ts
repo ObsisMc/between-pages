@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devLogin } from './login.ts';
 
 // The home's mascots through the real stack (window-mascots ADR): A pokes and pets B's
 // mascot, B's home says so once and never again after a reload; playing with one's own
@@ -19,8 +20,7 @@ async function signedIn(
 ): Promise<Page> {
   const page = await (await browser.newContext({ reducedMotion })).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }

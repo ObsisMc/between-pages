@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { clickDay } from './calendar.ts';
+import { devLogin } from './login.ts';
 
 // The redrawn pages before a space (digital-paper-interface D3, D4, 落地顺序 4 and 5): the
 // login page, the invitation signed out and signed in with its range editor, and the
@@ -27,8 +28,7 @@ async function signedIn(
 ): Promise<Page> {
   const page = await (await browser.newContext({ viewport })).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }
@@ -124,8 +124,7 @@ for (const viewport of VIEWPORTS) {
     await expect(b.getByRole('link', { name: '去登录' })).toBeVisible();
     expect(await outside(b), '/join signed out').toEqual([]);
     await b.getByRole('link', { name: '去登录' }).click();
-    await b.getByLabel('开发登录').fill(name('b'));
-    await b.getByRole('button', { name: '开发登录' }).click();
+    await devLogin(b, name('b'));
     await expect(b.getByRole('button', { name: '接受邀请' })).toBeVisible();
     await b.getByLabel('自选日期').check();
     await clickDay(b, '2026-10-01');

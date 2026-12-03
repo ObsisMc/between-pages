@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devLogin } from './login.ts';
 
 // The diary page through the real stack (digital-paper-interface D2, invariant 10;
 // book-frontend-workspace D3, D6): the date index beside one main area, where a date chosen
@@ -19,8 +20,7 @@ async function signedIn(
 ) {
   const page = await (await browser.newContext(viewport ? { viewport } : {})).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page).toHaveURL(/\/$/);
   return page;
 }

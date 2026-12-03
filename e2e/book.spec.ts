@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devLogin } from './login.ts';
 
 // Browser acceptance of the diary frontend (book-frontend-workspace 落地顺序 step 4,
 // opening-book-home, digital-paper-interface D2): the diary page's layout at a wide and at
@@ -34,8 +35,7 @@ async function signedIn(
 ): Promise<Page> {
   const page = await (await browser.newContext({ viewport })).newPage();
   await page.goto('/login');
-  await page.getByLabel('开发登录').fill(name);
-  await page.getByRole('button', { name: '开发登录' }).click();
+  await devLogin(page, name);
   await expect(page.getByRole('button', { name: `账号：${name}` })).toBeVisible();
   return page;
 }
