@@ -51,8 +51,14 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      // The Vite proxy reads PORT, so /api reaches the API started above.
-      command: 'npm run dev -w @between-pages/web -- --port 5174 --strictPort',
+      // The Vite proxy reads PORT, so /api reaches the API started above. Node 26 aborts at
+      // times while the dev server sends a large module (a fast API call in Buffer.byteLength
+      // deoptimizing, nodejs/node#66870), and every later test then fails to connect: 4 CI
+      // runs from 2026-12-01 to 12-03 lost 17-20 WebKit tests that way. With TurboFan's fast
+      // API calls off the path is never taken; NODE_OPTIONS refuses V8 flags, hence node.
+      command:
+        'node --no-turbo-fast-api-calls ../../node_modules/vite/bin/vite.js --port 5174 --strictPort',
+      cwd: 'apps/web',
       url: WEB,
       env,
       reuseExistingServer: false,
