@@ -332,7 +332,7 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   expect(asked).toEqual([]);
 
   // A finger (Chromium drives touch through CDP): dragging sideways from the reply steps
-  // through the rounds from its own, left to later, showing where it stands; lifting it
+  // through the rounds from its own, right to later, showing where it stands; lifting it
   // ends all of it. A drag that starts downwards is a scroll and looks at nothing.
   if (browserName === 'chromium') {
     const phone = await signedIn(browser, `rn${browserName}${run}b`, true);
@@ -351,10 +351,10 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
     const label = theirs(phone).locator('.round-step-label-shown');
     // Chromium sends no move within its 15 px touch slop, so the first one goes 20 px.
     await finger('touchStart', { x, y });
-    await finger('touchMove', { x: x - 20, y });
+    await finger('touchMove', { x: x + 20, y });
     await expect.poll(() => tintedIn(phone)).toBe(MORNING);
     await expect(label).toHaveText('第 1 轮 / 共 2');
-    await finger('touchMove', { x: x - 70, y: y + 3 });
+    await finger('touchMove', { x: x + 70, y: y + 3 });
     await expect.poll(() => tintedIn(phone)).toBe(EVENING);
     await expect(label).toHaveText('第 2 轮 / 共 2');
     await shot(phone, 'rounds-touch-drag');
@@ -364,8 +364,8 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
     await expect(label).toHaveCount(0);
 
     await finger('touchStart', { x, y });
-    await finger('touchMove', { x: x - 2, y: y + 30 });
-    await finger('touchMove', { x: x - 70, y: y + 30 });
+    await finger('touchMove', { x: x + 2, y: y + 30 });
+    await finger('touchMove', { x: x + 70, y: y + 30 });
     await finger('touchEnd');
     expect(await tintedIn(phone)).toBe('');
   }

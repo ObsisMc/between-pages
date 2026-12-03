@@ -419,27 +419,27 @@ describe('round numbers', () => {
     return event;
   };
 
-  it('[adr:text-round-numbers#10] drags sideways through the rounds from the one under the finger, until it lifts', () => {
+  it('[adr:text-round-numbers#10] [adr:drag-right-for-later#1] drags sideways through the rounds from the one under the finger, until it lifts', () => {
     const { piece, looked, label } = threeRounds();
     const noon = piece('中午回的');
     touch('touchstart', noon, 200);
-    expect(touch('touchmove', noon, 197).defaultPrevented).toBe(false);
-    // Sideways past 8 px: the round under the finger; each step left is a later one.
-    expect(touch('touchmove', noon, 190).defaultPrevented).toBe(true);
+    expect(touch('touchmove', noon, 203).defaultPrevented).toBe(false);
+    // Sideways past 8 px: the round under the finger; each step right is a later one.
+    expect(touch('touchmove', noon, 210).defaultPrevented).toBe(true);
     expect(looked()).toEqual(ROUND[2]);
     expect(label()).toBe('第 2 轮 / 共 3');
-    touch('touchmove', noon, 170);
+    touch('touchmove', noon, 230);
     expect(looked()).toEqual(ROUND[3]);
-    touch('touchmove', noon, 240);
+    touch('touchmove', noon, 160);
     expect(looked()).toEqual(ROUND[1]);
-    touch('touchend', noon, 240);
+    touch('touchend', noon, 160);
     expect(looked()).toEqual(NOTHING);
     expect(label()).toBeNull();
 
     // Down first is a scroll, left alone.
     touch('touchstart', noon, 200);
-    expect(touch('touchmove', noon, 199, 30).defaultPrevented).toBe(false);
-    expect(touch('touchmove', noon, 150, 30).defaultPrevented).toBe(false);
+    expect(touch('touchmove', noon, 201, 30).defaultPrevented).toBe(false);
+    expect(touch('touchmove', noon, 250, 30).defaultPrevented).toBe(false);
     expect(looked()).toEqual(NOTHING);
   });
 
@@ -452,12 +452,12 @@ describe('round numbers', () => {
     const { piece, looked } = threeRounds();
     const noon = piece('中午回的');
     touch('touchstart', noon, 200);
-    touch('touchmove', noon, 190);
+    touch('touchmove', noon, 210);
     expect(scrolled).toEqual([]);
-    touch('touchmove', noon, 230);
+    touch('touchmove', noon, 170);
     expect(looked()).toEqual(ROUND[1]);
     expect(scrolled).toEqual([]);
-    touch('touchmove', noon, 160);
+    touch('touchmove', noon, 240);
     expect(looked()).toEqual(ROUND[3]);
     expect(scrolled).toEqual(['晚上补的。']);
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;

@@ -338,21 +338,21 @@ describe('createRoundSteps', () => {
     return steps;
   };
 
-  it('[adr:text-round-numbers#10] drags sideways through the rounds, left to later, a step each 24–44 px', () => {
+  it('[adr:text-round-numbers#10] [adr:drag-right-for-later#1] drags sideways through the rounds, right to later, a step each 24–44 px', () => {
     const steps = touched();
-    expect(steps.touchMove({ x: 196, y: 301, time: 50 })).toBeNull();
-    expect(steps.touchMove({ x: 190, y: 302, time: 80 })).toBe(2);
-    expect(steps.touchMove({ x: 150, y: 330, time: 200 })).toBe(3);
-    expect(steps.touchMove({ x: 100, y: 330, time: 300 })).toBe(4);
-    expect(steps.touchMove({ x: 0, y: 330, time: 400 })).toBe(4);
-    expect(steps.touchMove({ x: 280, y: 330, time: 500 })).toBe(1);
+    expect(steps.touchMove({ x: 204, y: 301, time: 50 })).toBeNull();
+    expect(steps.touchMove({ x: 210, y: 302, time: 80 })).toBe(2);
+    expect(steps.touchMove({ x: 250, y: 330, time: 200 })).toBe(3);
+    expect(steps.touchMove({ x: 300, y: 330, time: 300 })).toBe(4);
+    expect(steps.touchMove({ x: 400, y: 330, time: 400 })).toBe(4);
+    expect(steps.touchMove({ x: 120, y: 330, time: 500 })).toBe(1);
     expect(steps.touchEnd()).toBe(true);
     expect(steps.touchMove({ x: 100, y: 330, time: 600 })).toBeNull();
 
     // Narrow text with many rounds steps every 24 px.
     const narrow = createRoundSteps();
     narrow.touchStart({ x: 200, y: 0, time: 0 }, 1, 20, 300);
-    expect(narrow.touchMove({ x: 152, y: 0, time: 10 })).toBe(3);
+    expect(narrow.touchMove({ x: 248, y: 0, time: 10 })).toBe(3);
   });
 
   it('[adr:text-round-numbers#10] leaves scrolling, the long press and the back gesture alone', () => {
