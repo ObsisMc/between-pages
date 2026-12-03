@@ -13,6 +13,9 @@ export type CommittedEvent = {
   /** The server-encoded delta stored on the commit row, never uploaded bytes (D17). */
   delta: Uint8Array;
   bindings: { clientId: number; userId: string }[];
+  /** text-round-numbers D4: the key of what it wrote, and every key when held ones changed. */
+  roundKey?: number;
+  rounds?: { client: number; clock: number; length: number; key: number }[];
 };
 
 /**

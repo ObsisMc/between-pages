@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ErrorCode } from './errors.ts';
-import { ClientBinding, CommitReceipt } from './diaries.ts';
+import { ClientBinding, CommitReceipt, RoundRange } from './diaries.ts';
 
 // The collaboration WebSocket (kernel ADR D10). The server parses client messages strictly
 // and rejects unknown fields; clients parse server messages leniently, so the server may
@@ -110,6 +110,8 @@ export const SyncedMessage = z.object({
    * messages after it, none missed in between.
    */
   shared: z.boolean().optional(),
+  /** Every visible character's round key as of `seq` (text-round-numbers D4). */
+  rounds: z.array(RoundRange).optional(),
 });
 
 /**
@@ -125,6 +127,10 @@ export const CommitMessage = z.object({
   ...CommittedDelta,
   /** clientIDs this commit bound, so receivers can show the new text's author. */
   bindings: z.array(ClientBinding),
+  /** The round key of the characters this commit wrote; absent when it wrote none (text-round-numbers D4). */
+  roundKey: z.int().nonnegative().optional(),
+  /** Every visible character's round key, sent only when the commit changed keys already held. */
+  rounds: z.array(RoundRange).optional(),
 });
 
 /** The whole batch committed; `replayed` when it had been committed by an earlier send. */

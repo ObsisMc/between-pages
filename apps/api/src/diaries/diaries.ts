@@ -2,6 +2,7 @@ import * as Y from 'yjs';
 import { BODY, createDiaryDoc } from '@between-pages/collab';
 import { isoDateIn } from '@between-pages/time';
 import { VersionUnreadable } from '../errors.ts';
+import { readRounds, type RoundRange } from '../rounds/rounds.ts';
 import { covers } from '../sharing/selection.ts';
 import type { Store } from '../store/store.ts';
 
@@ -14,6 +15,8 @@ export type DiaryView = {
   seq: number;
   state: Uint8Array;
   bindings: Map<number, string>;
+  /** Every visible character's round key (text-round-numbers D4); absent when unknown. */
+  rounds: RoundRange[] | undefined;
 };
 
 /** One home-page card; `excerpt` is null when the stored text fails verification. */
@@ -37,6 +40,8 @@ export type CatchUp = {
   bindings: Map<number, string>;
   /** The diary has a live epoch in the same snapshot: its new commits reach the partner. */
   shared: boolean;
+  /** Every visible character's round key as of `seq` (text-round-numbers D4); absent when unknown. */
+  rounds: RoundRange[] | undefined;
 };
 
 const today = (timeZone: string) => isoDateIn(Date.now(), timeZone);
@@ -56,6 +61,7 @@ export function createDiaryService(store: Store) {
       const diary = await queries.findDiary(diaryId);
       if (diary?.ownerId !== viewer) return null;
       const doc = await queries.state(diary.id, diary.generationId, diary.version);
+      const bindings = await queries.bindings(diary.id);
       return {
         diaryId: diary.id,
         diaryDate: diary.diaryDate,
@@ -63,7 +69,8 @@ export function createDiaryService(store: Store) {
         generationId: diary.generationId,
         seq: await queries.seq(diary.id, diary.generationId),
         state: Y.encodeStateAsUpdate(doc),
-        bindings: await queries.bindings(diary.id),
+        bindings,
+        rounds: await readRounds(queries, diary.id, doc, diary.version, bindings),
       };
     });
   }
@@ -146,11 +153,14 @@ export function createDiaryService(store: Store) {
         if (diary.generationId !== generationId) return 'STALE_CONTEXT';
         const seq = await queries.seq(diaryId, generationId);
         if (knownSeq > seq) return 'STALE_CONTEXT';
+        const bindings = await queries.bindings(diaryId);
+        const doc = () => queries.state(diaryId, generationId, diary.version);
         return {
           seq,
           commits: await queries.deltasAfter(diaryId, generationId, knownSeq),
-          bindings: await queries.bindings(diaryId),
+          bindings,
           shared: (await queries.epochs.liveEpochs([diaryId])).has(diaryId),
+          rounds: await readRounds(queries, diaryId, doc, diary.version, bindings),
         };
       });
     },

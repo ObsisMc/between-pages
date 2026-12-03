@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { BODY, authorRuns } from '@between-pages/collab';
 import { VersionUnreadable } from '../errors.ts';
 import type { DiaryEvent } from '../events/events.ts';
+import { numberedRuns, readRounds, visibleRuns, type RoundRange } from '../rounds/rounds.ts';
 import type { EpochRow } from '../store/boundaries.ts';
 import type { ClockRange } from '../store/reading.ts';
 import type { CommitPoint, DiaryQueries, DiaryRow, Store } from '../store/store.ts';
@@ -26,12 +27,16 @@ export type SharedView = {
   seq: number;
   state: Uint8Array;
   bindings: Map<number, string>;
+  /** Every visible character's round key, as the owner gets for the same version (text-round-numbers D4). */
+  rounds: RoundRange[] | undefined;
 };
 
 export type SharedCatchUp = {
   seq: number;
   commits: { seq: number; publicId: string; delta: Uint8Array }[];
   bindings: Map<number, string>;
+  /** Every visible character's round key as of `seq`; absent when unknown. */
+  rounds: RoundRange[] | undefined;
 };
 
 /**
@@ -568,6 +573,7 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
         if (!found) return null;
         const { diary, epoch } = found;
         const { doc, seq } = await epochState(queries, diary, epoch);
+        const all = await queries.bindings(diaryId);
         return {
           diaryId,
           diaryDate: diary.diaryDate,
@@ -577,7 +583,8 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
           generationId: epoch.generationId,
           seq,
           state: Y.encodeStateAsUpdate(doc),
-          bindings: bindingsIn(doc, await queries.bindings(diaryId)),
+          bindings: bindingsIn(doc, all),
+          rounds: await readRounds(queries, diaryId, doc, boundOf(epoch, diary), all),
         };
       });
     },
@@ -602,13 +609,16 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
         const seq = await queries.seq(diaryId, generationId);
         if (knownSeq > seq) return 'STALE_CONTEXT';
         const commits = await queries.deltasAfter(diary.id, generationId, knownSeq, epochId);
+        const all = await queries.bindings(diaryId);
+        const doc = () => queries.state(diary.id, generationId, diary.version);
         return {
           seq,
           commits,
           bindings: clientsOf(
             commits.map((c) => c.delta),
-            await queries.bindings(diaryId),
+            all,
           ),
+          rounds: await readRounds(queries, diaryId, doc, diary.version, all),
         };
       });
     },
@@ -648,18 +658,27 @@ export function createReader(store: Store, memos: ReaderMemo = createReaderMemo(
     },
 
     /**
-     * One committed version as server-rendered author runs (D6), if `viewer` may see it.
-     * Throws VersionUnreadable when its stored parts fail their sha256.
+     * One committed version as server-rendered author runs (D6), if `viewer` may see it;
+     * with `numbered`, split by writing round, each with its displayed number
+     * (text-round-numbers D4), for the history preview. Without it, one run per author
+     * stretch, so the Google copy renders as before. Throws VersionUnreadable when its
+     * stored parts fail their sha256.
      */
-    version(viewer: string, diaryId: string, publicId: string) {
+    version(viewer: string, diaryId: string, publicId: string, numbered = false) {
       return store.read(async (queries) => {
         const diary = await queries.findDiary(diaryId);
         const timeline = diary && (await authorizedTimeline(queries, viewer, diary));
         const commit = timeline?.find((c) => c.publicId === publicId);
         if (!commit) return null;
         const doc = await queries.state(diaryId, commit.generationId, commit.version);
+        const visible = visibleRuns(doc, await queries.bindings(diaryId));
+        if (numbered) {
+          const sources = await queries.roundSources(diaryId);
+          const runs = numberedRuns(visible, commit.version, sources);
+          return { publicId, committedAt: commit.committedAt, runs };
+        }
         const runs: { author: string; text: string }[] = [];
-        for (const run of authorRuns(doc, await queries.bindings(diaryId))) {
+        for (const run of visible) {
           const last = runs.at(-1);
           if (last?.author === run.author) last.text += run.text;
           else runs.push({ author: run.author, text: run.text });

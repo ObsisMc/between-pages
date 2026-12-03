@@ -97,9 +97,12 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
         'anniversaries',
       ],
       worker: ['*'],
-      commit: ['store', 'outbox', 'events', 'errors'],
-      diaries: ['store', 'sharing', 'errors'],
-      reader: ['store', 'events', 'errors'],
+      commit: ['store', 'outbox', 'events', 'errors', 'rounds'],
+      diaries: ['store', 'sharing', 'errors', 'rounds'],
+      reader: ['store', 'events', 'errors', 'rounds'],
+      // text-round-numbers D2, D4: one version's round keys from the store's ranges, the
+      // same for owner and partner; the services that hand out text attach them.
+      rounds: ['store'],
       reading: ['store', 'errors'],
       history: ['store', 'reader', 'errors'],
       outbox: ['store', 'errors'],

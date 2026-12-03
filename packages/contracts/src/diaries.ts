@@ -37,6 +37,24 @@ export const ClientBinding = z
   .meta({ id: 'ClientBinding' });
 export type ClientBinding = z.infer<typeof ClientBinding>;
 
+/**
+ * Visible characters `[clock, clock + length)` of one clientID and their writing round's key
+ * (text-round-numbers D4): an integer that is equal within a round and grows with later
+ * rounds, never a time or a displayed number. Clients number them with `numberRounds`.
+ */
+export const RoundRange = z
+  .object({
+    client: z.int().min(0).max(0xffffffff),
+    clock: z.int().nonnegative(),
+    length: z.int().positive(),
+    key: z.int().nonnegative(),
+  })
+  .meta({ id: 'RoundRange' });
+export type RoundRange = z.infer<typeof RoundRange>;
+
+/** Every visible character's round key; optional, so a client without it shows no numbers. */
+const rounds = z.array(RoundRange).optional();
+
 export const DiaryState = z
   .object({
     diaryId: Uuid,
@@ -48,6 +66,7 @@ export const DiaryState = z
     /** The generation's committed Yjs state, base64. */
     state: z.base64(),
     bindings: z.array(ClientBinding),
+    rounds,
   })
   .meta({ id: 'DiaryState' });
 
@@ -132,7 +151,13 @@ export const HistoryVersion = z
   .object({
     publicId: Uuid,
     committedAt: z.iso.datetime({ offset: true }),
-    runs: z.array(z.object({ author: Uuid, text: z.string() })),
+    /**
+     * Split by author and writing round; `round` is the displayed number, `null` for a
+     * small edit or when only one round is numbered (text-round-numbers D4).
+     */
+    runs: z.array(
+      z.object({ author: Uuid, text: z.string(), round: z.int().positive().nullable().optional() }),
+    ),
   })
   .meta({ id: 'HistoryVersion' });
 
@@ -159,6 +184,7 @@ export const SharedDiaryState = z
     /** The authorized Yjs state, base64. */
     state: z.base64(),
     bindings: z.array(ClientBinding),
+    rounds,
   })
   .meta({ id: 'SharedDiaryState' });
 

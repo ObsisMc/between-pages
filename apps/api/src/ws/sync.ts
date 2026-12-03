@@ -81,6 +81,8 @@ function serve(socket: WebSocket, request: FastifyRequest, deps: Deps) {
       publicId: event.publicId,
       delta: base64(event.delta),
       bindings: event.bindings,
+      ...(event.roundKey === undefined ? {} : { roundKey: event.roundKey }),
+      ...(event.rounds ? { rounds: event.rounds } : {}),
     });
   const sendEvent = (event: DiaryEvent) => {
     if (event.type === 'commit') return sendCommit(event);
@@ -249,6 +251,8 @@ function serve(socket: WebSocket, request: FastifyRequest, deps: Deps) {
       ...('shared' in result && typeof result.shared === 'boolean'
         ? { shared: result.shared }
         : {}),
+      // A shared page shows no rounds (text-round-numbers D6).
+      ...('rounds' in result && Array.isArray(result.rounds) ? { rounds: result.rounds } : {}),
     });
     live = true;
     following.set(diaryId, sub);
@@ -324,6 +328,15 @@ function serve(socket: WebSocket, request: FastifyRequest, deps: Deps) {
       receipt: { ...outcome.receipt, committedAt: outcome.receipt.committedAt.toISOString() },
       replayed: outcome.replayed,
     });
-    if (outcome.event) deps.events.publish(outcome.event);
+    if (!outcome.event) return;
+    // Rounds are read after the ACK; without them the commit still goes out and readers
+    // leave its text unnumbered until they next sync (text-round-numbers 失败与恢复).
+    let rounds = {};
+    try {
+      rounds = (await outcome.rounds?.()) ?? {};
+    } catch (error) {
+      request.log.error({ err: error }, 'rounds of a commit failed');
+    }
+    deps.events.publish({ ...outcome.event, ...rounds });
   }
 }

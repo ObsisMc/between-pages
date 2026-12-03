@@ -10,6 +10,12 @@ import {
 import type { ErrorCode } from '@between-pages/contracts';
 import type { CommittedEvent } from '../events/events.ts';
 import { registerBackups } from '../outbox/outbox.ts';
+import {
+  roundUpdate,
+  tryVisibleRuns,
+  type RoundUpdate,
+  type VisibleRun,
+} from '../rounds/rounds.ts';
 import type { LockedDocument, Receipt, Store } from '../store/store.ts';
 
 export type SubmitBatch = {
@@ -29,6 +35,11 @@ export type CommitOutcome =
       replayed: boolean;
       /** What to publish once the ACK is sent; null for a replay. */
       event: CommittedEvent | null;
+      /**
+       * The commit's round change for `event` (text-round-numbers D4), read after PG COMMIT
+       * so the ACK need not wait for it; null for a replay or a shared page.
+       */
+      rounds: (() => Promise<RoundUpdate>) | null;
     }
   | {
       ok: false;
@@ -91,6 +102,7 @@ export function createCommitService(store: Store) {
       };
       const digest = await batchDigest(identity, DIGEST_ALGORITHM);
       let accepted: ActiveState | undefined;
+      let visible: { before: VisibleRun[]; after: VisibleRun[]; version: number } | undefined;
 
       const outcome = await store
         .withDocumentLock(batch.diaryId, async (locked): Promise<CommitOutcome> => {
@@ -115,7 +127,7 @@ export function createCommitService(store: Store) {
             const same =
               committed.authorId === actor && Buffer.from(digest).equals(committed.batchDigest);
             return same
-              ? { ok: true, receipt: committed.receipt, replayed: true, event: null }
+              ? { ok: true, receipt: committed.receipt, replayed: true, event: null, rounds: null }
               : { ok: false, code: 'BATCH_CONFLICT' };
           }
           const operationIds = batch.operations.map((op) => op.operationId);
@@ -141,6 +153,9 @@ export function createCommitService(store: Store) {
 
           const state = await activeState(locked);
           const before = Y.encodeStateVector(state.doc);
+          // Taken here, in memory: the cached document moves on with the next commit.
+          // Rounds are only shown: text they cannot read still commits, without them.
+          const visibleBefore = page ? null : tryVisibleRuns(state.doc, state.bindings);
           const result = acceptBatch(state.doc, updates, actor, state.bindings);
           // The rejected candidate holds a prefix of the batch; it is already out of the
           // cache and is dropped here.
@@ -168,10 +183,14 @@ export function createCommitService(store: Store) {
           else await registerBackups(locked, version, live);
           for (const clientId of result.claimedClientIds) state.bindings.set(clientId, actor);
           accepted = { ...state, version };
+          const visibleAfter = visibleBefore && tryVisibleRuns(state.doc, state.bindings);
+          if (visibleBefore && visibleAfter)
+            visible = { before: visibleBefore, after: visibleAfter, version };
           return {
             ok: true,
             receipt,
             replayed: false,
+            rounds: null,
             event: {
               type: 'commit',
               diaryId: diary.id,
@@ -190,6 +209,13 @@ export function createCommitService(store: Store) {
         });
       // Only now has PG committed; the entry is reusable for the next version.
       if (accepted) active.set(batch.diaryId, accepted);
+      if (outcome?.ok && visible) {
+        const { before, after, version } = visible;
+        outcome.rounds = () =>
+          store.read(async (queries) =>
+            roundUpdate(before, after, version, await queries.roundSources(batch.diaryId)),
+          );
+      }
       return outcome ?? { ok: false, code: 'NOT_FOUND' };
     },
 

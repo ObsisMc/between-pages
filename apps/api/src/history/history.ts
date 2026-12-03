@@ -155,11 +155,12 @@ export function createHistoryService(reader: Reader, idleMs = IDLE_MS) {
     },
 
     /**
-     * One committed version the viewer may see, rendered on the server as author runs: no
-     * CRDT data leaves (D6). Throws VersionUnreadable when its stored parts fail their sha256.
+     * One committed version the viewer may see, rendered on the server as author runs split
+     * by writing round with their numbers: no CRDT data leaves (D6, text-round-numbers D4).
+     * Throws VersionUnreadable when its stored parts fail their sha256.
      */
     version(viewer: string, diaryId: string, publicId: string) {
-      return reader.version(viewer, diaryId, publicId);
+      return reader.version(viewer, diaryId, publicId, true);
     },
   };
 }

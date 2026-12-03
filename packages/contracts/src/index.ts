@@ -69,6 +69,7 @@ export {
   ReceiptQuery,
   ReceiptResponse,
   ReportReadRequest,
+  RoundRange,
   ShareParams,
   ShareState,
   SharedDiaryListPage,
