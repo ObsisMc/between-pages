@@ -149,6 +149,30 @@ function textBox(editor: Locator, text: string, from = 0, to = text.length) {
   );
 }
 
+/**
+ * Scrolls the box `scroller` holding `text` by 120 px, made tall enough to, and says how far
+ * it scrolled and how far each number shown moved against the text: 0 when it moved with it.
+ * Measured at once, before any later layout could put a number back.
+ */
+function scrolledNumbers(text: Locator, scroller: string) {
+  return text.evaluate((root, selector) => {
+    const box = root.closest<HTMLElement>(selector)!;
+    const room = box.appendChild(document.createElement('div'));
+    room.style.height = '200vh';
+    const marks = [...root.querySelectorAll('.round-mark-shown')];
+    const offsets = () =>
+      marks.map((mark) => mark.getBoundingClientRect().top - root.getBoundingClientRect().top);
+    const before = offsets();
+    const start = box.scrollTop;
+    box.scrollTop += 120;
+    const scrolled = box.scrollTop - start;
+    const after = offsets();
+    box.scrollTop = start;
+    room.remove();
+    return { scrolled, moved: after.map((top, i) => Math.round(top - before[i]!)) };
+  }, scroller);
+}
+
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
@@ -249,6 +273,11 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(2);
   await shot(b, 'rounds-hover');
   await expect(label).toHaveText('第 2 轮 / 共 2');
+  // The numbers shown move with the text when the box holding the day scrolls, at once.
+  expect(await scrolledNumbers(editorIn(theirs(b)), '.day-scroll')).toEqual({
+    scrolled: 120,
+    moved: [0, 0],
+  });
   // Escape ends it until the mouse moves: the wheel scrolls.
   await b.keyboard.press('Escape');
   await expect(label).toHaveCount(0);
@@ -363,6 +392,10 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   await feed.getByText('抱抱！').hover();
   await expect(feed.locator('.round-mark-shown')).toHaveCount(3);
   await expect(feed.locator('.round-current', { hasText: '抱抱！' })).toHaveCount(1);
+  expect(await scrolledNumbers(feed, '.day-feed-scroll')).toEqual({
+    scrolled: 120,
+    moved: [0, 0, 0],
+  });
   await shot(b, 'rounds-feed');
 
   // Copying the text takes no numbers: what the editor puts on the clipboard.
