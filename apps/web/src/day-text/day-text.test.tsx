@@ -266,6 +266,49 @@ describe('round numbers', () => {
     3: { current: ['晚上补的。'], shown: ['3'] },
   };
 
+  it('[adr:text-round-numbers#9] looks at the rounds of the characters selected, not of a piece only touched or a line break', () => {
+    const { container } = render(
+      <DayText
+        runs={decodeText(
+          stateOf([
+            [1, ME, '早上写的。'],
+            [2, THEM, '\n中午回的'],
+          ]),
+        )}
+        readerId={ME}
+        authorClass={authorClass}
+        rounds={[
+          { client: 1, clock: 0, length: 5, key: 0 },
+          { client: 2, clock: 0, length: 5, key: 1 },
+        ]}
+      />,
+    );
+    const text = (wanted: string) =>
+      [...container.querySelectorAll('[data-round]')].find((el) => el.textContent === wanted)!
+        .firstChild!;
+    const current = () =>
+      [...container.querySelectorAll('.round-current')].map((el) => el.textContent);
+    const select = (range: Range) => {
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      act(() => void document.dispatchEvent(new Event('selectionchange')));
+    };
+    // From the very end of the morning's text into the noon reply: only the reply's round.
+    const fromEnd = document.createRange();
+    fromEnd.setStart(text('早上写的。'), 5);
+    fromEnd.setEnd(text('\n中午回的'), 3);
+    select(fromEnd);
+    expect(current()).toEqual(['\n中午回的']);
+    // The morning's line with the line break after it: only the morning's round.
+    const line = document.createRange();
+    line.setStart(text('早上写的。'), 0);
+    line.setEnd(text('\n中午回的'), 1);
+    select(line);
+    expect(current()).toEqual(['早上写的。']);
+    getSelection()!.removeAllRanges();
+    act(() => void document.dispatchEvent(new Event('selectionchange')));
+  });
+
   it('[adr:text-round-numbers#9] shows numbers only for the rounds looked at: by mouse, tap or selection', () => {
     const { container, piece, looked } = threeRounds();
     expect(container.querySelectorAll('.round-mark')).toHaveLength(3);

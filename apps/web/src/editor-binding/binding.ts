@@ -262,7 +262,13 @@ export function createEditorBinding(
   /** The rounds looked at as last drawn; their numbers show. */
   let focus: RoundFocus | null = null;
   /** Each character's displayed round as last drawn, as pieces in text order. */
-  let numbered: { client: number; clock: number; length: number; round: number | null }[] = [];
+  let numbered: {
+    client: number;
+    clock: number;
+    length: number;
+    text: string;
+    round: number | null;
+  }[] = [];
   /** How many rounds were last drawn. */
   let roundCount = 0;
   /** Numbers last drawn, by passage (its first character); null before the first. */
@@ -390,6 +396,7 @@ export function createEditorBinding(
       client: piece.client,
       clock: piece.clock,
       length: piece.text.length,
+      text: piece.text,
       round: rounds[i]!.round,
     }));
     countRounds();
@@ -512,11 +519,15 @@ export function createEditorBinding(
     return roundFocus([highlighted && roundAt(highlighted.client, highlighted.clock)]);
   }
 
-  /** The displayed rounds of the characters at text indices `[from, to)`, from the last draw. */
+  /**
+   * The displayed rounds of the characters at text indices `[from, to)`, from the last draw.
+   * A line break counts for none: selecting a whole line takes the next passage's leading one.
+   */
   function* roundsIn({ from, to }: { from: number; to: number }): Generator<number | null> {
     let index = 0;
     for (const piece of numbered) {
-      if (index < to && index + piece.length > from) yield piece.round;
+      const part = piece.text.slice(Math.max(0, from - index), Math.max(0, to - index));
+      if (/[^\n]/.test(part)) yield piece.round;
       index += piece.length;
     }
   }

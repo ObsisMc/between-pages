@@ -1116,6 +1116,27 @@ describe('writing rounds', () => {
     document.dispatchEvent(new Event('selectionchange'));
   };
 
+  it('[adr:text-round-numbers#9] counts no round for a selected line break, which opens the next passage', () => {
+    const editor = setup();
+    editor.type('今天很累，');
+    editor.commit();
+    editor.bob((text) => text.insert(5, '\n抱抱！'));
+    show(editor, { [ALICE]: 0, [BOB]: 1 });
+    // Her whole line with its line break, as Home then Shift+Down selects it.
+    const walker = document.createTreeWalker(editor.view.dom, NodeFilter.SHOW_TEXT);
+    let lineBreak: Text | null = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode())
+      if (node.textContent!.includes('\n')) lineBreak = node as Text;
+    const range = document.createRange();
+    range.setStart(editor.view.dom, 0);
+    range.setEnd(lineBreak!, lineBreak!.textContent!.indexOf('\n') + 1);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+    expect(looked(editor)).toEqual({ current: '今天很累，', shown: ['1'] });
+    unselect();
+  });
+
   it('[adr:text-round-numbers#9] hides the numbers until a round is looked at, then tints that round only', () => {
     const editor = alongsideBob(); // 今天很累，抱抱！
     show(editor, { [ALICE]: 0, [BOB]: 1 });

@@ -108,7 +108,8 @@ export type DiarySession = {
   restore(position: ReadingPosition | null): void;
   /**
    * The character under a point of the window, by identity and author, with its displayed
-   * writing round (null when it shows none); null off the text.
+   * writing round (null when it shows none); null off the text: between lines, past a
+   * line's end and below the text, as for the hover.
    */
   characterAt(
     left: number,
@@ -919,15 +920,8 @@ export function createDiarySession({
       return true;
     },
     characterAt(left, top) {
-      if (!editor) return null;
-      const { view } = editor;
-      const pos = view.posAtCoords({ left, top });
-      if (!pos) return null;
-      // A boundary is returned; left of it means the character before was hit.
-      const index = pos.pos - 1;
-      const hitBefore = index > 0 && left < view.coordsAtPos(pos.pos).left;
-      const hit = editor.characterAt(hitBefore ? index - 1 : index);
-      return hit && { ...hit, round: editor.roundOf(hit.client, hit.clock) };
+      const hit = editor ? characterUnder(editor, { left, top }) : null;
+      return hit && { ...hit, round: editor!.roundOf(hit.client, hit.clock) };
     },
     roundOf: (client, clock) => editor?.roundOf(client, clock) ?? null,
     highlightRound: (character) => editor?.highlightRound(character),
@@ -973,27 +967,48 @@ export function createDiarySession({
 }
 
 /**
- * The character whose box holds a point of the window: between lines, past a line's end
- * and below the text there is none.
+ * The character whose glyph holds a point of the window, for the hover and the click alike:
+ * between lines, past a line's end and below the text there is none. A line break is never
+ * it: its box starts at the last character's right edge, and it opens the next passage.
  */
 function characterUnder(editor: EditorBinding, point: { left: number; top: number }) {
   const { view } = editor;
   const pos = view.posAtCoords(point);
-  // The character on either side of the boundary returned whose box holds the point.
-  const index = [pos && pos.pos - 1, pos && pos.pos - 2].find((at) => {
-    if (at === null || at < 0 || at + 2 > view.state.doc.content.size) return false;
-    // A line break has no glyph, but its box starts at the last character's right edge,
-    // so the point there would land on the next passage's round.
+  if (!pos) return null;
+  // The character on either side of the boundary returned.
+  const index = [pos.pos - 1, pos.pos - 2].find((at) => {
+    if (at < 0 || at + 2 > view.state.doc.content.size) return false;
     if (view.state.doc.textBetween(at + 1, at + 2) === '\n') return false;
-    const start = view.coordsAtPos(at + 1, 1);
-    const end = view.coordsAtPos(at + 2, -1);
-    // Both edges on the point's line, the point between them.
-    return (
-      point.top >= Math.max(start.top, end.top) &&
-      point.top <= Math.min(start.bottom, end.bottom) &&
-      point.left >= start.left &&
-      point.left <= end.right
+    const rects = glyphOf(view, at)?.getClientRects() ?? [];
+    return [...rects].some(
+      (rect) =>
+        point.left >= rect.left &&
+        point.left <= rect.right &&
+        point.top >= rect.top &&
+        point.top <= rect.bottom,
     );
   });
-  return index === undefined || index === null ? null : editor.characterAt(index);
+  return index === undefined ? null : editor.characterAt(index);
+}
+
+/**
+ * The text of the character at text index `at` as a DOM range. Measured on the text itself:
+ * `coordsAtPos` at a boundary next to a round number measures that small raised widget,
+ * moved into the punctuation before it.
+ */
+function glyphOf(view: EditorBinding['view'], at: number): Range | null {
+  const range = document.createRange();
+  const after = view.domAtPos(at + 2, -1);
+  if (after.node.nodeType === Node.TEXT_NODE && after.offset >= 1) {
+    range.setStart(after.node, after.offset - 1);
+    range.setEnd(after.node, after.offset);
+    return range;
+  }
+  const before = view.domAtPos(at + 1, 1);
+  if (before.node.nodeType === Node.TEXT_NODE && before.offset < before.node.textContent!.length) {
+    range.setStart(before.node, before.offset);
+    range.setEnd(before.node, before.offset + 1);
+    return range;
+  }
+  return null;
 }

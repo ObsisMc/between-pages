@@ -223,24 +223,56 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(0);
   await expect(theirs(b).locator('.round-current')).toHaveCount(0);
 
+  /** The box of the character at `at` in the first text holding `text`, in the window. */
+  const charBox = (text: string, at: number) =>
+    editorIn(theirs(b)).evaluate(
+      (root, [wanted, offset]) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const start = node.textContent!.indexOf(wanted as string);
+          if (start < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, start + (offset as number));
+          range.setEnd(node, start + (offset as number) + 1);
+          const { left, right, top, bottom } = range.getBoundingClientRect();
+          return { left, right, top, bottom };
+        }
+        throw new Error(`no text ${wanted}`);
+      },
+      [text, at] as const,
+    );
+  const off = async () => {
+    await b.mouse.move(0, 0);
+    await b.keyboard.press('Escape');
+  };
+
   // The right edge of a line's last character is that character, never the line break
   // after it, which starts the next round's passage.
-  const lineEnd = await editorIn(theirs(b)).evaluate((root) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const at = node.textContent!.indexOf('抱抱！');
-      if (at < 0) continue;
-      const range = document.createRange();
-      range.setStart(node, at + 2);
-      range.setEnd(node, at + 3);
-      const { right, top } = range.getBoundingClientRect();
-      return { x: right - 1, y: top + 1 };
-    }
-    return null;
-  });
-  await b.mouse.move(lineEnd!.x, lineEnd!.y);
+  const bang = await charBox('抱抱！', 2);
+  await b.mouse.move(bang.right - 1, bang.top + 1);
   await expect.poll(() => tinted()).toBe(MORNING);
+  await off();
+  await expect(theirs(b).locator('.round-current')).toHaveCount(0);
+
+  // A click past a line's end, to write on there, looks at no round, before or after the
+  // mouse leaves; nor does it light the next line's.
+  await b.mouse.click(bang.right + 20, (bang.top + bang.bottom) / 2);
+  await expect(theirs(b).locator('.round-current')).toHaveCount(0);
   await b.mouse.move(0, 0);
+  await expect(theirs(b).locator('.round-current')).toHaveCount(0);
+  await off();
+
+  // The character right after a number is hit by its own glyph, not the raised number tucked
+  // into the punctuation before it: hovering "散" looks at its round, and a click on the right
+  // of "）" at the round it closes.
+  const after = await charBox('散步', 0);
+  await b.mouse.move((after.left + after.right) / 2, (after.top + after.bottom) / 2);
+  await expect.poll(() => tinted()).toBe(MORNING);
+  const paren = await charBox('一次）', 2);
+  await b.mouse.click(paren.right - 2, (paren.top + paren.bottom) / 2);
+  await b.mouse.move(0, 0);
+  await expect.poll(() => tinted()).toBe(EVENING);
+  await off();
   await expect(theirs(b).locator('.round-current')).toHaveCount(0);
 
   // A drag that selects text looks at the rounds selected.

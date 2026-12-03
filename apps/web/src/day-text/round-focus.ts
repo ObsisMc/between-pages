@@ -35,6 +35,23 @@ const roundOf = (target: EventTarget | null, root: HTMLElement | null): number |
   return round === undefined ? null : Number(round);
 };
 
+/**
+ * The text of `piece` that `range` selects, numbers left out. A range that only touches it,
+ * starting at its end or ending at its start, selects none of it.
+ */
+function selectedText(range: Range, piece: HTMLElement): string {
+  if (!range.intersectsNode(piece)) return '';
+  const part = document.createRange();
+  part.selectNodeContents(piece);
+  if (part.comparePoint(range.startContainer, range.startOffset) === 0)
+    part.setStart(range.startContainer, range.startOffset);
+  if (part.comparePoint(range.endContainer, range.endOffset) === 0)
+    part.setEnd(range.endContainer, range.endOffset);
+  const copy = part.cloneContents();
+  copy.querySelectorAll('sup').forEach((number) => number.remove());
+  return copy.textContent ?? '';
+}
+
 /** The pieces of a read-only text, in order, with their displayed rounds. */
 const piecesOf = (root: HTMLElement) =>
   [...root.children].filter((child) => child.tagName !== 'SUP') as HTMLElement[];
@@ -151,7 +168,7 @@ export function useRoundFocus(
       if (!element || !range || !range.intersectsNode(element)) return setSelected(undefined);
       const focus = roundFocus(
         [...element.querySelectorAll<HTMLElement>('[data-round]')]
-          .filter((piece) => range.intersectsNode(piece))
+          .filter((piece) => /[^\n]/.test(selectedText(range, piece)))
           .map((piece) => Number(piece.dataset.round)),
       );
       setSelected((was) =>
