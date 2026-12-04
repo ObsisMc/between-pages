@@ -19,9 +19,21 @@
    - [技术栈深度调研](./research/tech-stack-2026-10-24.md)：采用度、持续维护、Web/移动端路线与正式选型门槛。
 6. [第一轮历史记录](./validation/collaboration-core-2026-10-24.md)：早期协议层验证。
 
+## 手动验收清单
+
+自动测试覆盖不到的真实浏览器、真实账号与真机检查；每份开头写着执行状态，未执行的项在[开发路线](./roadmap.md)的"当前进度"里列出。
+
+- [未读与日期页：真实输入法与剪贴板](./validation/unread-and-day-page-manual-2026-10-28.md)（推到发布前）
+- [Google 可读副本：真实 Google 账号](./validation/google-copy-manual-2026-10-29.md)、[日记之外的 Google 副本](./validation/google-copy-beyond-diaries-manual-2026-11-18.md)
+- [心愿、礼物与纪念日](./validation/space-features-manual-2026-10-30.md)
+- [书页前端](./validation/book-frontend-manual-2026-11-01.md)，[找未读的耗时实测](./validation/book-frontend-next-unread-2026-11-01.md)
+- [数字书页设计包的验证](./validation/digital-paper-design-2026-11-03.md)
+- [共享页面](./validation/shared-pages-manual-2026-11-04.md)
+- [可安装的 PWA：iPhone 真机](./validation/installable-pwa-iphone-2026-11-18.md)
+
 ## 后续功能备忘
 
-[未来功能清单](./future-features.md)记录暂缓场景和重新评估问题，目前包含误绑纠正、更换搭档与历史版本回滚；不表示已排期，实施进度仍只见开发路线。
+[未来功能清单](./future-features.md)记录暂缓场景和重新评估问题，包含误绑纠正、更换搭档、历史版本回滚、上线后的界面改进 F-04～F-09（已完成）与共享页面的后续 F-10；不表示已排期，实施进度仍只见开发路线。
 
 ## 市场与产品研究
 
@@ -35,7 +47,7 @@
 
 ## 界面设计提议
 
-- [数字书页与轻拟物双窗（2026-11-03）](./design/2026-11-03-digital-paper/README.md)：全部页面的可交互示意、逐页截图、圆团子效果稿与实施约束；配套 [ADR](./adr/2026-11-03-digital-paper-interface.md)已采纳，实现进行中。
+- [数字书页与轻拟物双窗（2026-11-03）](./design/2026-11-03-digital-paper/README.md)：全部页面的可交互示意、逐页截图、圆团子效果稿与实施约束；配套 [ADR](./adr/2026-11-03-digital-paper-interface.md)已采纳；各页已于 2026-11-03 实现，2026-11-07 随首次部署上线。
 
 ## Engineering (English)
 
@@ -52,4 +64,4 @@
 - **待验证**：技术方案尚未通过原型或测试，不能视为已经具备能力。
 - 产品级验收项初始均未完成；协议层测试通过不自动等同于界面与正式服务已经通过验收。
 
-这组文档覆盖每日日记、双人协作、Google 可读导出与备份。日记之外的双人空间功能（两地时间、心愿与送礼、见面计划、纪念日、共享页面）的共用规则见[双人空间记录 ADR](./adr/2026-10-29-space-records.md)，各功能的设计见各自的 ADR；它们的验收项随实现补充。
+这组文档覆盖每日日记、双人协作、Google 可读导出与备份、部署、邮件提醒与 iPhone 主屏幕 PWA。日记之外的双人空间功能（两地时间、心愿与送礼、见面计划、纪念日、共享页面）的共用规则见[双人空间记录 ADR](./adr/2026-10-29-space-records.md)，各功能的设计见各自的 ADR；它们的验收项随实现补充。
