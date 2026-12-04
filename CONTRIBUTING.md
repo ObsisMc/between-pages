@@ -55,10 +55,10 @@ The `commit-msg` hook rejects a non-conforming message. CI's `commit-convention`
 ## Running the checks locally
 
 ```sh
-npm run check -- docs      # module READMEs, links, ADR format, AGENTS.md budget, OpenAPI freshness
+npm run check -- docs      # module READMEs, links, ADR format and index, AGENTS.md budget, OpenAPI and migration freshness, auth boundary, dependency direction
 npm run check -- pairs     # module code changed ⇒ its README changed (vs origin/main)
 npm run check -- commits   # commit messages on this branch vs origin/main
-npm run check -- stack     # format, lint, typecheck, tests with coverage, prototype suites
+npm run check -- stack     # format, lint, typecheck, tests with coverage, prototype suites, browser tests
 npm run check -- all       # everything CI runs
 ```
 
