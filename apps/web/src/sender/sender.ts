@@ -161,14 +161,15 @@ export function createSender<Intent>({
 
   function wake() {
     if (halted || !locks || timer) return;
+    // Something may wait from now on, so "saved" no longer holds until the queue says so:
+    // also while a drain that already found the queue empty still holds the lock.
+    status('syncing');
     if (running) {
       again = true;
       return;
     }
     running = true;
     again = false;
-    // Something may wait from now on, so "saved" no longer holds until the queue says so.
-    status('syncing');
     void locks
       .request(sendLockName(userId, diaryId), () =>
         drain().catch((error: unknown) => {
