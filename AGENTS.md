@@ -16,6 +16,8 @@ Between Pages is a shared diary for two people: each character has an immutable 
 | `checks/` | Verify scripts; `npm run check -- <group>` runs them |
 | `ops/backup/` | Server backup of the real database: WAL-G image, backup, restore, drill, runbook |
 | `ops/deploy/` | Production images, compose overlay, the update command, runbook |
+| `e2e/` | Playwright specs (`e2e/pwa/` for the installed-app suite) |
+| `scripts/` | Disposable-PostgreSQL wrappers used by the test commands |
 
 ## Commands
 
@@ -24,13 +26,13 @@ nvm use && npm ci                 # Node 26; also installs the git hooks
 npm run format:check              # fix with: npm run format
 npm run lint                      # fix with: npx eslint --fix <file>
 npm run typecheck
-npx vitest run --project <name>   # contracts | collab | api | web | checks
+npx vitest run --project <name>   # contracts | collab | time | api | web | checks | ops | deploy
 npm run openapi                   # after any contract or route change
 npm run db:generate -- --name <x> # after any change to apps/api/src/db/schema.ts
 npm run test:db                   # all tests incl. *.db.test.ts on a disposable PostgreSQL
 npm run dev:oidc                  # mock login issuer for local development (with db:up, dev:api, dev:web)
 npm run test:e2e:db               # browser tests (Chromium, WebKit) on a disposable PostgreSQL
-npm run check -- docs             # module READMEs, links, ADR format, budget, OpenAPI freshness
+npm run check -- docs             # READMEs, links, ADRs, budget, OpenAPI, migrations, deps
 npm run check -- all              # everything CI runs, locally
 ```
 

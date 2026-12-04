@@ -9,9 +9,9 @@ How this repository tests, tier by tier, and the rules that keep a green suite m
 | Unit | `npx vitest run --project <name>` — every push | One module's contract in isolation | `*.test.ts` beside the code |
 | Integration | same runner, `apps/api` project | The API through its real router (`app.inject()`), no socket | `apps/api/src/*.test.ts` |
 | Database | same runner; needs `TEST_DATABASE_URL` (`npm run test:db` locally, a service container in CI) | Schema, constraints and transactions on real PostgreSQL 18 | `apps/api/src/**/*.db.test.ts` |
-| Component | same runner, `apps/web` project (jsdom) | Screens render and react to real contract responses | `apps/web/src/*.test.tsx` |
+| Component | same runner, `apps/web` project (jsdom) | Screens render and react to real contract responses | `apps/web/src/**/*.test.tsx` |
 | Prototype baseline | `npm run test:prototypes` — every PR; PG/browser suites on demand | The validated collaboration behavior still holds | `prototypes/**/test/` (node:test, frozen) |
-| End-to-end | `npm run test:e2e:db` locally (disposable PostgreSQL), `test:e2e:all` in the CI `e2e` job; both run Chromium and WebKit | The product through the two supported engines ([drop-firefox](adr/2026-12-04-drop-firefox.md)): mock issuer, API and Vite dev server started by `playwright.config.ts` on their own ports | `e2e/*.spec.ts` |
+| End-to-end | `npm run test:e2e:db` locally (disposable PostgreSQL), `test:e2e:all` in the CI `e2e` job; both run Chromium and WebKit | The product through the two supported engines ([drop-firefox](adr/2026-12-04-drop-firefox.md)): mock issuer, API and Vite dev server started by `playwright.config.ts` on their own ports. The installed-app suite runs separately with `npm run test:e2e:pwa:db` (`playwright.pwa.config.ts`, Chromium only, not in CI) | `e2e/*.spec.ts`, `e2e/pwa/*.e2e.ts` |
 
 Coverage gate: `npm run test:coverage` (`npm run test:db` locally, so database tests count) fails under **80% lines** across `apps/*/src` and `packages/*/src` (process entry points excluded, see `vitest.config.ts`). Coverage proves lines ran, not that behavior is right — necessary, never sufficient. An uncovered line is often dead code to delete, not a test to bolt on.
 

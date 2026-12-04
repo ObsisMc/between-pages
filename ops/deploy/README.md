@@ -136,7 +136,7 @@ Docker and Compose on the host. The test may use `ops/backup/lib.ts` and its tes
 
    之后每封信在日志里是一行 `notify: sent … mail <ID> to user <ID>`，只有 ID，没有邮箱和内容。Resend 拒绝时是 `notify: Resend refused mail … (<错误码>)`，常见的是域名验证失效或密钥被撤销。
 7. **手动验收**（真实 Gmail，结果写进 `docs/validation/email-reminders-manual-<日期>.md`，不写真实日记内容）：
-   - 搭档写一段日记，你一小时不打开应用，收到"…写了新内容"，带日期和约 50 字的预览；
+   - 搭档写一段日记，你一小时不打开应用，收到"…写了新内容"，列出每段新文字、各带前后最多 30 字的灰色上下文，新文字合计约 500 字（[邮件预览 ADR](../../docs/adr/2026-12-01-email-preview-passages.md)）；
    - 邮件在收件箱而不是垃圾箱（在垃圾箱就标为"非垃圾邮件"并记下）；
    - Gmail 网页版和手机 App 里显示正常，"去看看"打开对应的页面；
    - Gmail 发件人旁边的"退订"按一下，「设置 → 邮件提醒」里这一类变成关；页脚的"不再收到这类邮件"打开确认页，按了才关；

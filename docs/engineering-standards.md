@@ -140,7 +140,7 @@ function label(state: SaveState): string {
 | Word | Meaning |
 | --- | --- |
 | space | The two-person membership unit (`spaceId`) |
-| diary | One shared document for one `diaryDate` in a space |
+| diary | One person's document for one `diaryDate`, owned by that person; shared with the partner only for the dates in the owner's sharing range |
 | author | The user a character belongs to, derived on the server from the Yjs item ID, never from client input |
 | committed / saved | Durably in PG, acknowledged by the server |
 | pending | Applied locally, persisted in IndexedDB, not yet acknowledged |
