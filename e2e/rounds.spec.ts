@@ -87,27 +87,58 @@ async function typeAtEnd(page: Page, editor: Locator, text: string) {
 /**
  * Puts the caret right after `text` in an editor, as a click there would. ProseMirror takes
  * a DOM selection only on `selectionchange`, which comes after the call returns, so this
- * returns once that event has passed; a key pressed before it acts at the old caret.
+ * returns once that event has passed; a key pressed before it acts at the old caret. An
+ * update in between (a round key arriving, a caret) makes ProseMirror write its old
+ * selection back over the new one; the event then sees the old caret, and the caret is
+ * placed again, so only an event that sees it where it was put counts.
  */
 async function caretAfter(editor: Locator, text: string) {
   await editor.click();
-  await editor.evaluate((root, wanted) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const at = node.textContent!.indexOf(wanted);
-      if (at < 0) continue;
-      const range = document.createRange();
-      range.setStart(node, at + wanted.length);
-      const selection = getSelection()!;
-      const taken = new Promise((resolve) =>
-        document.addEventListener('selectionchange', resolve, { once: true }),
-      );
-      selection.removeAllRanges();
-      selection.addRange(range);
-      return taken;
-    }
-    throw new Error(`no text ${wanted}`);
-  }, text);
+  await editor.evaluate(
+    (root, wanted) =>
+      new Promise<void>((resolve, reject) => {
+        const target = () => {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const at = node.textContent!.indexOf(wanted);
+            if (at >= 0) return { node, offset: at + wanted.length };
+          }
+          return null;
+        };
+        const place = () => {
+          const at = target();
+          if (!at) {
+            document.removeEventListener('selectionchange', changed);
+            return reject(new Error(`no text ${wanted}`));
+          }
+          getSelection()!.collapse(at.node, at.offset);
+        };
+        // Counted in characters from the start, as one place can be named by several nodes.
+        const before = (node: Node, offset: number) => {
+          const range = document.createRange();
+          range.setStart(root, 0);
+          range.setEnd(node, offset);
+          return range.toString().length;
+        };
+        const changed = () => {
+          const at = target();
+          const selection = getSelection()!;
+          if (
+            !at ||
+            !selection.isCollapsed ||
+            !selection.anchorNode ||
+            !root.contains(selection.anchorNode) ||
+            before(selection.anchorNode, selection.anchorOffset) !== before(at.node, at.offset)
+          )
+            return place();
+          document.removeEventListener('selectionchange', changed);
+          resolve();
+        };
+        document.addEventListener('selectionchange', changed);
+        place();
+      }),
+    text,
+  );
 }
 
 /**
