@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page, type WebSocketRoute } from '@pla
 import * as Y from 'yjs';
 import { devLogin } from './login.ts';
 
-// Kernel phase 3 through the real stack in Chromium, Firefox and WebKit: the diary screen
+// Kernel phase 3 through the real stack in Chromium and WebKit: the diary screen
 // (the day editor in the diary page's main area, and the old single-diary link), IndexedDB journal, Web Lock sender and sync socket against the API and PostgreSQL.
 // Failures are made at the socket with routeWebSocket; everything behind it is real.
 // Names carry the browser and a per-run suffix, so projects running at once and reruns

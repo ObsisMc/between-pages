@@ -51,6 +51,17 @@ test('[adr:two-clocks#2] shows the partner the zone their browser reports, and f
   // B travels to London: the same account in a browser set to London time.
   const away = await signedIn(browser, name('b'), 'Europe/London');
   await expect(partnerClock(away)).toContainText('北美太平洋时间');
+  // The home reports the zone only once its clocks have loaded, so the report may still be
+  // on its way when they show; A reloads once the server has it.
+  await expect
+    .poll(() =>
+      a.evaluate(
+        async () =>
+          ((await (await fetch('/api/clocks')).json()) as { partner: { timezone: string } }).partner
+            .timezone,
+      ),
+    )
+    .toBe('Europe/London');
   await a.reload();
   await expect(partnerClock(a)).toContainText('英国时间');
 });

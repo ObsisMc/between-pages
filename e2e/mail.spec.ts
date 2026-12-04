@@ -55,8 +55,13 @@ test('[adr:email-reminders#9] keeps the switches, and a mail’s link unsubscrib
 
   // The home notice, once closed, stays closed.
   await page.getByRole('navigation', { name: '主要' }).getByRole('link', { name: '此刻' }).click();
+  // The notice goes at once and the save follows; a reload before it is answered could cancel it.
+  const dismissed = page.waitForResponse(
+    (res) => res.url().endsWith('/api/mail') && res.request().method() === 'PUT',
+  );
   await notice.getByRole('button', { name: '不再显示' }).click();
   await expect(notice).toHaveCount(0);
+  expect((await dismissed).ok()).toBe(true);
   await page.reload();
   await expect(page.getByRole('button', { name: /^账号：/ })).toBeVisible();
   await expect(notice).toHaveCount(0);

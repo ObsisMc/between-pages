@@ -168,6 +168,31 @@ describe('sender', () => {
     await vi.waitFor(() => expect(stand.calls).toHaveLength(1));
   });
 
+  it('stops saying saved when woken just after saying it, before the send lock is let go', async () => {
+    const { journal, userId, stand } = await setup();
+    const statuses: SaveStatus[] = [];
+    let wokenAt: SaveStatus | undefined;
+    const sender: Sender = createSender({
+      journal,
+      userId,
+      diaryId: DIARY,
+      transport: stand.transport,
+      // Input stored the moment the queue was found empty: its wake comes while this
+      // instance still holds the lock.
+      onStatus: (status) => {
+        statuses.push(status);
+        if (status !== 'saved' || wokenAt) return;
+        sender.wake();
+        wokenAt = statuses.at(-1);
+      },
+      onDrafts: () => undefined,
+    });
+    cleanup.push(() => sender.stop());
+    sender.wake();
+    await vi.waitFor(() => expect(wokenAt).toBeDefined());
+    expect(wokenAt).toBe('syncing');
+  });
+
   it('[adr:diary-collaboration-kernel#10] resends the same batch after a lost answer and confirms it once', async () => {
     const { journal, sender, stand, statuses } = await setup();
     await type(journal, sender, '字');
