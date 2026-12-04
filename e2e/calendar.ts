@@ -9,7 +9,7 @@ async function showMonth(page: Page, day: string) {
   const [year, month] = day.split('-').map(Number) as [number, number];
   const caption = page.getByText(/^\d{4} 年 \d{1,2} 月$/);
   for (let turns = 0; turns < 60; turns += 1) {
-    const text = (await caption.innerText()).replace(/\s/g, '');
+    const text = await caption.innerText();
     const [shownYear, shownMonth] = text.match(/\d+/g)!.map(Number) as [number, number];
     const shown = shownYear * 12 + shownMonth;
     const wanted = year * 12 + month;
