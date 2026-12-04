@@ -46,6 +46,7 @@
 | [text-round-numbers](./2026-12-01-text-round-numbers.md) | 日记正文按写作的轮次在每段末尾标序号，双方看同一版本时序号一致 | 已实现 | 领域 | 12/12 已完成 |
 | [drag-right-for-later](./2026-12-03-drag-right-for-later.md) | 手机上横拖看轮次改为往右是更晚的轮，往左是更早的轮 | 已实现 | 领域 | 1/1 已完成 |
 | [rest-then-wheel-rounds](./2026-12-03-rest-then-wheel-rounds.md) | 电脑上鼠标在字上停半秒后用滚轮换轮，点字不再显示写入时间 | 已实现 | 领域 | 4/5 部分 |
+| [drop-firefox](./2026-12-04-drop-firefox.md) | 不再支持 Firefox，浏览器测试只跑 Chromium 与 WebKit | 已实现 | 技术栈 | 0/1 未开始 |
 <!-- adr-index:end -->
 
 ## 原则
