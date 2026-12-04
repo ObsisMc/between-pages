@@ -134,8 +134,8 @@ test('[adr:unread-and-day-page#7] [adr:unread-and-day-page#9] D7 the two editors
   await expect(mine(b).locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
   await expect(editorIn(theirs(b))).toHaveText('A写的字');
 
-  // A selection dragged from one diary into the other stays in the one it started in (all
-  // three engines keep a drag inside its editing host): from A's text it holds only A's
+  // A selection dragged from one diary into the other stays in the one it started in (both
+  // engines keep a drag inside its editing host): from A's text it holds only A's
   // characters, which B cannot delete or replace; dragged from the heading across both, it
   // is in no editor and edits nothing. Either way neither diary changes.
   const middle = async (locator: ReturnType<typeof editorIn>) => {
