@@ -29,6 +29,9 @@ const BOB = 'bob';
  */
 const SLOTS: Record<string, string> = { [ALICE]: 'author-slot-1', [BOB]: 'author-slot-2' };
 
+// Every binding a test made; destroyed after it, so no timer of one outlives its test.
+const made: { destroy(): void }[] = [];
+
 function setup(state?: { server: Y.Doc; bindings: Map<number, string> }) {
   const server = state?.server ?? createDiaryDoc();
   const bindings = state?.bindings ?? new Map<number, string>();
@@ -46,6 +49,7 @@ function setup(state?: { server: Y.Doc; bindings: Map<number, string> }) {
     onRefuse: (refusal) => refusals.push(refusal),
     onRoundCount: (count) => roundCounts.push(count),
   });
+  made.push(binding);
   if (state) binding.applyUpdate(Y.encodeStateAsUpdate(server), bindings);
   const { view } = binding;
   let committed = 0;
@@ -131,6 +135,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const binding of made.splice(0)) binding.destroy();
   vi.useRealTimers();
   document.body.replaceChildren();
 });
