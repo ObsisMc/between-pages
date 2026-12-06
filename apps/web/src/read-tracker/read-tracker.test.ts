@@ -10,6 +10,7 @@ import {
   keptSpans,
   unread,
   unreadSpans,
+  withoutPassages,
   type VisibleRun,
 } from './index.ts';
 
@@ -136,6 +137,26 @@ describe('unreadSpans', () => {
         { clientId: 9, from: 0, to: 100 },
       ]),
     ).toEqual([]);
+  });
+
+  it('[adr:markdown-formatting#7] leaves passages never shown, the effective markers, out of the runs', () => {
+    const runs = [
+      { client: 7, clock: 0, length: 6, index: 0 },
+      { client: 9, clock: 10, length: 2, index: 6 },
+    ];
+    // `**ab**` by 7, then `cd` by 9: only `ab` and `cd` can be unread.
+    const shown = withoutPassages(runs, [
+      { from: 0, to: 2 },
+      { from: 4, to: 6 },
+    ]);
+    expect(shown).toEqual([
+      { client: 7, clock: 2, length: 2, index: 2 },
+      { client: 9, clock: 10, length: 2, index: 6 },
+    ]);
+    expect(unreadSpans(shown, [])).toEqual([
+      { from: 2, to: 4 },
+      { from: 6, to: 8 },
+    ]);
   });
 
   it('hears the reader’s whole coverage once it arrives and after each report', async () => {

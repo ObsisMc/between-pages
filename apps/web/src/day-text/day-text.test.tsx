@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { ROUND_REST_MS } from '@between-pages/collab';
 import { stateOf } from '../../test/day-text.ts';
-import { DayText, decodeText, visibleOthers } from './index.ts';
+import { DayText, decodeText, roundLayout, visibleOthers } from './index.ts';
 
 const ME = 'me';
 const THEM = 'them';
@@ -88,6 +88,107 @@ describe('DayText', () => {
       ['SPAN', 'author-slot-2'],
       ['MARK', 'author-slot-2 day-text-kept'],
       ['MARK', 'author-slot-2 day-text-unread'],
+    ]);
+  });
+});
+
+describe('Markdown formats (markdown-formatting D2, D8)', () => {
+  const show = (parts: [number, string, string][]) =>
+    render(<DayText runs={decodeText(stateOf(parts))} readerId={ME} authorClass={authorClass} />)
+      .container;
+  const lines = (container: HTMLElement) =>
+    [...container.querySelector('.day-text')!.children].map((line) => ({
+      className: line.className,
+      text: line.textContent,
+    }));
+
+  it('[adr:markdown-formatting#5] [adr:markdown-formatting#6] draws one block per line with its format, effective markers not drawn', () => {
+    const container = show([
+      [1, ME, '# 标题\n- **很想你**\n- [x] 买花\n'],
+      [2, THEM, '> 引用\n---\n1. 第一\n\n*未闭合'],
+    ]);
+    expect(lines(container)).toEqual([
+      { className: 'md-line md-heading md-h1', text: '标题\n' },
+      { className: 'md-line md-bullet md-item', text: '•很想你\n' },
+      { className: 'md-line md-task md-item', text: '买花\n' },
+      { className: 'md-line md-quote md-quoted', text: '引用\n' },
+      { className: 'md-line md-rule', text: '\n' },
+      { className: 'md-line md-ordered md-item', text: '1.第一\n' },
+      { className: 'md-line', text: '\n' },
+      // Not effective: a plain character, shown.
+      { className: 'md-line', text: '*未闭合' },
+    ]);
+    expect(container.querySelector('.md-strong')!.textContent).toBe('很想你');
+    const box = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect([box.checked, box.disabled]).toEqual([true, true]);
+    expect(container.querySelector('.md-hr')).not.toBeNull();
+    // The markers stay text indexes away: the next piece starts after them.
+    expect(container.querySelector('.md-strong')!.getAttribute('data-from')).toBe('9');
+  });
+
+  it('[adr:markdown-formatting#4] judges the text whoever wrote which character', () => {
+    // They put `**` around my words: my words are bold, their markers hidden.
+    const container = show([
+      [2, THEM, '**'],
+      [1, ME, '很想你'],
+      [2, THEM, '**'],
+    ]);
+    const bold = container.querySelector('.md-strong')!;
+    expect([bold.textContent, bold.className]).toEqual(['很想你', 'author-slot-1 md-strong']);
+    expect(container.querySelector('.day-text')!.textContent).toBe('很想你');
+  });
+
+  it('[adr:markdown-formatting#9] links only http and https, in a new tab without opener, and never renders HTML', () => {
+    const container = show([
+      [1, ME, '[看海](https://a.example/sea) [坏](javascript:alert(1)) <b>粗</b>'],
+    ]);
+    const links = [...container.querySelectorAll('a')];
+    expect(links.map((a) => [a.textContent, a.getAttribute('href'), a.target, a.rel])).toEqual([
+      ['看海', 'https://a.example/sea', '_blank', 'noopener noreferrer'],
+    ]);
+    expect(container.querySelector('b')).toBeNull();
+    expect(container.textContent).toContain('[坏](javascript:alert(1)) <b>粗</b>');
+  });
+
+  it('[adr:markdown-formatting#2] copies the selected part as Markdown, with hard breaks inside a paragraph', () => {
+    const container = show([[1, ME, '**一段**\n同一段\n\n下一段']]);
+    const pieces = [...container.querySelectorAll<HTMLElement>('[data-from]')];
+    const at = (text: string) => pieces.find((el) => el.textContent?.startsWith(text))!.firstChild!;
+    const range = document.createRange();
+    range.setStart(at('一段'), 0);
+    range.setEnd(at('下一段'), 2);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    const data = new Map<string, string>();
+    const event = new Event('copy', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { setData: (type: string, value: string) => data.set(type, value) },
+    });
+    container.querySelector('.day-text')!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    // From the bold's text: its hidden markers right at the selection's start come along.
+    expect(data.get('text/plain')).toBe('**一段**  \n同一段\n\n下一');
+    getSelection()!.removeAllRanges();
+  });
+
+  it('[adr:markdown-formatting#7] numbers rounds as if effective markers were spaces: markers alone take no number', () => {
+    // Three characters on each side, so as text they would be a round of their own.
+    const runs = decodeText(
+      stateOf([
+        [2, THEM, '***'],
+        [1, ME, '早上写的'],
+        [2, THEM, '***'],
+        [3, ME, '。晚上写的。'],
+      ]),
+    );
+    const { numbers } = roundLayout(runs, [
+      { client: 1, clock: 0, length: 4, key: 0 },
+      { client: 2, clock: 0, length: 6, key: 1 },
+      { client: 3, clock: 0, length: 6, key: 2 },
+    ]);
+    expect([...numbers.entries()]).toEqual([
+      [7, 1],
+      [16, 2],
     ]);
   });
 });
@@ -296,13 +397,14 @@ describe('round numbers', () => {
     // From the very end of the morning's text into the noon reply: only the reply's round.
     const fromEnd = document.createRange();
     fromEnd.setStart(text('早上写的。'), 5);
-    fromEnd.setEnd(text('\n中午回的'), 3);
+    fromEnd.setEnd(text('中午回的'), 2);
     select(fromEnd);
-    expect(current()).toEqual(['\n中午回的']);
+    // The reply's line break ends the morning's line (markdown-formatting D2), a piece of its own.
+    expect(current()).toEqual(['\n', '中午回的']);
     // The morning's line with the line break after it: only the morning's round.
     const line = document.createRange();
     line.setStart(text('早上写的。'), 0);
-    line.setEnd(text('\n中午回的'), 1);
+    line.setEnd(text('\n'), 1);
     select(line);
     expect(current()).toEqual(['早上写的。']);
     getSelection()!.removeAllRanges();

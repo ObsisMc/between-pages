@@ -340,6 +340,117 @@
       background-color: transparent;
     }
   }
+
+  /* Markdown formats (markdown-formatting D2, D8): one block per line with its block format
+     as classes, the same in the reading views and the editor. Quote bars and list indents
+     are left padding, so every wrapped line keeps them; a list item's bullet, number or box
+     hangs in the indent before its text (hanging indent). Formats only add styles: every
+     line stays a line. */
+  .md-line {
+    --md-indent: 1.6em;
+    --md-bar: 0.9em;
+    padding-left: calc(var(--md-quote, 0) * var(--md-bar) + var(--md-list, 0) * var(--md-indent));
+  }
+
+  .md-quoted {
+    background-image: repeating-linear-gradient(
+      to right,
+      color-mix(in srgb, var(--ink-soft) 45%, transparent) 0 3px,
+      transparent 3px var(--md-bar)
+    );
+    background-repeat: no-repeat;
+    background-size: calc(var(--md-quote, 0) * var(--md-bar)) 100%;
+  }
+
+  /* Lighter text inside a quote, whoever wrote it; a round number keeps its own fading. */
+  .md-quoted > :not(.round-mark) {
+    opacity: 0.75;
+  }
+
+  .md-heading {
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  .md-h1 {
+    margin-block: 0.45em 0.15em;
+    font-size: 1.4em;
+  }
+
+  .md-h2 {
+    margin-block: 0.35em 0.1em;
+    font-size: 1.22em;
+  }
+
+  .md-h3 {
+    margin-block: 0.25em 0.05em;
+    font-size: 1.08em;
+  }
+
+  .md-marker {
+    display: inline-block;
+    width: var(--md-indent);
+    margin-left: calc(-1 * var(--md-indent));
+    color: var(--ink-soft);
+    text-align: center;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .md-number {
+    padding-right: 0.4em;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .md-box {
+    width: 0.95em;
+    height: 0.95em;
+    margin: 0;
+    vertical-align: -0.1em;
+    accent-color: var(--accent);
+  }
+
+  .md-hr {
+    display: inline-block;
+    width: 100%;
+    vertical-align: middle;
+    border-top: 1px solid color-mix(in srgb, var(--ink-soft) 50%, transparent);
+  }
+
+  .md-strong {
+    font-weight: 700;
+  }
+
+  .md-em {
+    font-style: italic;
+  }
+
+  .md-strike {
+    text-decoration-line: line-through;
+  }
+
+  .md-code {
+    border-radius: 3px;
+    background-color: color-mix(in srgb, var(--ink) 7%, transparent);
+    padding-inline: 0.15em;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+  }
+
+  .md-link {
+    text-decoration-line: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+    text-underline-offset: 0.18em;
+  }
+
+  .md-link.md-strike {
+    text-decoration-line: underline line-through;
+  }
+
+  :where(.day-text, .history-text) a {
+    color: inherit;
+  }
 }
 
 /* A quiet scrollbar for the boxes that scroll inside a page (the diary page's index, feed

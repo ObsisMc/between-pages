@@ -462,4 +462,51 @@ describe.runIf(testDatabaseUrl)('rounds on the socket and in history', () => {
     );
     expect(copied?.runs).toEqual([{ author: a.id, text: '早上写的。接着写。晚上写的。' }]);
   });
+
+  it('[adr:markdown-formatting#7] numbers history as if effective markers were spaces: markers alone take no number', async () => {
+    const { a } = await pair();
+    const diary = await ownDiary(a);
+    const owner = await subscribe(a, diary);
+    const pen = client(6502, bytesOf(diary.state));
+    await write(
+      owner.socket,
+      diary,
+      edit(pen, (t) => t.insert(0, '早上写的')),
+    );
+    await receivedAt(diary.diaryId, 1, T0);
+    // An hour later only `***` around the morning's words, three characters on each side, so
+    // not a small edit as text; then new words an hour after that.
+    await write(
+      owner.socket,
+      diary,
+      edit(pen, (t) =>
+        t.doc!.transact(() => {
+          t.insert(4, '***');
+          t.insert(0, '***');
+        }),
+      ),
+    );
+    await receivedAt(diary.diaryId, 2, T0 + 60 * MINUTE);
+    const last = await write(
+      owner.socket,
+      diary,
+      edit(pen, (t) => t.insert(10, '。晚上写的。')),
+    );
+    await receivedAt(diary.diaryId, 3, T0 + 120 * MINUTE);
+
+    const version = routes.historyVersion.response.parse(
+      (
+        await get(
+          a,
+          path(routes.historyVersion.path, { diaryId: diary.diaryId, publicId: last.publicId }),
+        )
+      ).json(),
+    );
+    expect(version.runs.map((run) => run.text).join('')).toBe('***早上写的***。晚上写的。');
+    // Two rounds of words, numbered 1 and 2; the markers' round shows no number of its own.
+    expect(version.runs.filter((run) => run.round !== null)).toEqual([
+      expect.objectContaining({ text: expect.stringContaining('早上写的'), round: 1 }),
+      expect.objectContaining({ text: '。晚上写的。', round: 2 }),
+    ]);
+  });
 });

@@ -1,0 +1,16 @@
+{
+  "name": "@between-pages/markup",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@lezer/common": "1.5.7",
+    "@lezer/markdown": "1.8.3"
+  }
+}

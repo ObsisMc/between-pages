@@ -1,4 +1,5 @@
 import { MAX_MESSAGE_BYTES } from '@between-pages/contracts';
+import { withoutHardBreaks } from '@between-pages/markup';
 
 // The server's rule (packages/collab validate): no C0 control character except tab and
 // newline, and no DEL. Text with one would be rejected and stop the whole send queue.
@@ -9,9 +10,14 @@ export function hasControlCharacter(text: string): boolean {
   return CONTROL.test(text);
 }
 
-/** Clipboard text as diary text: line endings become `\n`, other control characters go. */
+/**
+ * Clipboard text as diary text: line endings become `\n`, other control characters go, and
+ * a line-end hard break goes, since every line break here is one (markdown-formatting D1).
+ */
 export function plainText(raw: string): string {
-  return raw.replace(/\r\n?/g, '\n').replace(new RegExp(CONTROL.source, 'g'), '');
+  return withoutHardBreaks(
+    raw.replace(/\r\n?/g, '\n').replace(new RegExp(CONTROL.source, 'g'), ''),
+  );
 }
 
 // The 1 MB cap counts the whole JSON submit message with the update in base64, so one

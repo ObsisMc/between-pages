@@ -1537,3 +1537,76 @@ describe('one line node per line (markdown-formatting D2)', () => {
     expect(editor.operations.length).toBeGreaterThan(150);
   });
 });
+
+describe('Markdown markers (markdown-formatting D1, D9)', () => {
+  const marked = (editor: ReturnType<typeof setup>) =>
+    [...editor.view.dom.querySelectorAll('.day-text-unread')].map((el) => el.textContent);
+
+  /** Alice wrote 很想你; Bob put `***` on both sides of it. */
+  function boldenedByBob() {
+    const editor = setup();
+    editor.type('很想你');
+    editor.commit();
+    editor.bob((text) =>
+      text.doc!.transact(() => {
+        text.insert(3, '***');
+        text.insert(0, '***');
+      }),
+    );
+    return editor;
+  }
+
+  it('[adr:markdown-formatting#7] never marks an effective marker unread or hands it to the read tracker', () => {
+    const editor = boldenedByBob();
+    expect(editor.text()).toBe('***很想你***');
+    editor.binding.showUnread([]);
+    expect(marked(editor)).toEqual([]);
+    expect(editor.binding.othersCharacters(0, Infinity)).toEqual([]);
+
+    // Words Bob writes are unread; a marker that is not effective is a character too.
+    editor.bob((text) => text.insert(9, '抱抱 *'));
+    expect(marked(editor)).toEqual(['抱抱 *']);
+    expect(editor.binding.othersCharacters(0, Infinity)).toEqual([
+      expect.objectContaining({ index: 9, length: 4 }),
+    ]);
+  });
+
+  it('[adr:markdown-formatting#7] numbers rounds as if effective markers were spaces', () => {
+    const editor = boldenedByBob();
+    editor.select(9);
+    editor.type('。晚上写的。');
+    editor.commit();
+    // Alice's first words, Bob's markers and Alice's later words, each a round of its own.
+    const ranges = authorRuns(editor.server, editor.bindings).map((run) => ({
+      client: run.client,
+      clock: run.clock,
+      length: run.text.length,
+      key: run.author === BOB ? 1 : run.text.startsWith('很') ? 0 : 2,
+    }));
+    editor.binding.showRounds({ ranges: () => ranges, pending: () => null });
+    expect(
+      [...editor.view.dom.querySelectorAll('.round-mark')].map((el) => el.firstChild?.textContent),
+    ).toEqual(['1', '2']);
+  });
+
+  it('[adr:markdown-formatting#2] copies the selection as Markdown with hard breaks and pastes it back unchanged', () => {
+    const editor = setup();
+    editor.paste('**一段**\n同一段\n\n下一段');
+    editor.select(0, editor.text().length);
+    const data = new Map<string, string>();
+    const event = new Event('copy', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { clearData: () => data.clear(), setData: (t: string, v: string) => data.set(t, v) },
+    });
+    editor.view.dom.dispatchEvent(event);
+    const copied = data.get('text/plain')!;
+    expect(copied).toBe('**一段**  \n同一段\n\n下一段');
+
+    editor.select(editor.text().length);
+    editor.paste(`\n${copied}`);
+    expect(editor.text()).toBe('**一段**\n同一段\n\n下一段\n**一段**\n同一段\n\n下一段');
+    // A pasted line-end backslash is a hard break too; an escaped one is a character.
+    editor.paste('\n甲\\\n乙\\\\\n丙');
+    expect(editor.text().split('\n').slice(-3)).toEqual(['甲', '乙\\\\', '丙']);
+  });
+});

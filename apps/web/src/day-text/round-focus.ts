@@ -21,11 +21,13 @@ import {
 /** The round looked at by a drag or the wheel, and whether its label shows (D5 位置提示). */
 export type RoundStepLabel = { round: number; count: number; shown: boolean };
 
-/** The piece of a read-only text an event target is in: a child of `root`, not a number. */
+/**
+ * The piece of a read-only text an event target is in: an element of `root` carrying
+ * `data-from`, its first text index; a number, a line's box or a list marker is none.
+ */
 function pieceOf(target: EventTarget | null, root: HTMLElement): Element | null {
-  let element = target instanceof Element ? target : null;
-  while (element && element.parentElement !== root) element = element.parentElement;
-  return element && element.tagName !== 'SUP' ? element : null;
+  const piece = target instanceof Element ? target.closest('[data-from]') : null;
+  return piece && root.contains(piece) ? piece : null;
 }
 
 /** The displayed round of a read-only text piece, which carries it as `data-round`. */
@@ -53,8 +55,7 @@ function selectedText(range: Range, piece: HTMLElement): string {
 }
 
 /** The pieces of a read-only text, in order, with their displayed rounds. */
-const piecesOf = (root: HTMLElement) =>
-  [...root.children].filter((child) => child.tagName !== 'SUP') as HTMLElement[];
+const piecesOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-from]')];
 
 const countOf = (root: HTMLElement | null) =>
   root ? Math.max(0, ...piecesOf(root).map((piece) => Number(piece.dataset.round ?? 0))) : 0;
@@ -91,8 +92,8 @@ function visibleExtent(element: HTMLElement) {
  * Which writing rounds of a read-only text are looked at (text-round-numbers D5), for the
  * feed and a history version, first of: the round a finger drags to, the round the wheel
  * holds, those of a selection reaching into `root`, the round of the piece under the mouse,
- * the click's (the tapped piece's). Pieces are `root`'s children other than `<sup>`,
- * carrying their displayed round as `data-round`. A click lasts until a press outside
+ * the click's (the tapped piece's). Pieces are `root`'s elements with `data-from`, in text
+ * order, carrying their displayed round as `data-round`. A click lasts until a press outside
  * `root`, a double click or Escape; a finger has no hover. Once the mouse has rested
  * `ROUND_REST_MS` on a numbered piece the wheel steps rounds, with the `label` shown, until
  * the mouse moves on, leaves or Escape (rest-then-wheel-rounds D1); a finger dragging
