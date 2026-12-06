@@ -29,6 +29,7 @@ import * as Y from 'yjs';
 import { hasControlCharacter, pasteFits, plainText } from './input.ts';
 import { changesOf, intentOf, type Change, type EditIntent } from './intent.ts';
 import { createMarginBars } from './margin-bars.ts';
+import { formatsPlugin, measureLead } from './formats.ts';
 import { erase, ownsRange, spansOf, type Span } from './protection.ts';
 import {
   docOf,
@@ -340,8 +341,7 @@ export function createEditorBinding(
 
   /** The formats of the text now, parsed again only near what changed (markdown-formatting D4). */
   let formats: { text: string; result: Markup } | undefined;
-  function formatsOf(runs: readonly { text: string }[]): Markup {
-    const text = runs.map((run) => run.text).join('');
+  function formatsOf(text: string): Markup {
     if (formats?.text !== text) formats = { text, result: markup(text, formats?.result) };
     return formats.result;
   }
@@ -389,7 +389,7 @@ export function createEditorBinding(
     const runs = authorRuns(doc, authors());
     if (roundKeys) marks.push(...roundDecorations(runs, roundKeys, pos));
     // Effective markers are never unread or kept (markdown-formatting D9).
-    const markers = marked && !ownOnly ? formatsOf(runs).markers : [];
+    const markers = marked && !ownOnly ? formatsOf(textOfRuns(runs)).markers : [];
     let offset = 0;
     for (const run of runs) {
       const start = offset;
@@ -429,7 +429,10 @@ export function createEditorBinding(
     const pieces = keyRuns(runs, keys.ranges(), (author) => (author === userId ? pending : null));
     // Effective markers are numbered as spaces, so markers alone take no number
     // (markdown-formatting D9).
-    const blank = blankMarkers(pieces.map((piece) => piece.text).join(''), formatsOf(runs).markers);
+    const blank = blankMarkers(
+      pieces.map((piece) => piece.text).join(''),
+      formatsOf(textOfRuns(runs)).markers,
+    );
     let blanked = 0;
     const rounds = numberRounds(
       pieces.map((piece) => {
@@ -627,12 +630,14 @@ export function createEditorBinding(
     view: () => ({ update: showFocusedNumbers }),
   });
 
+  measureLead(place);
   const view: EditorView = new EditorView(place, {
     editable: writable,
     state: EditorState.create({
       doc: docOf(''),
       plugins: [
         authorship,
+        formatsPlugin(formatsOf, () => composition !== undefined),
         // Every update may move or change the unread lines.
         new Plugin({ view: (shown) => createMarginBars(shown) }),
         keymap({
@@ -968,7 +973,7 @@ export function createEditorBinding(
     composingAt = null;
     settleComposition();
     // Decorations were only mapped while composing; drawn again from `Y.Text` now.
-    if (authorClass || ownOnly || roundKeys) view.dispatch(view.state.tr.setMeta(MIRROR, true));
+    view.dispatch(view.state.tr.setMeta(MIRROR, true));
     sendCaret();
   }
 
@@ -1147,7 +1152,7 @@ export function createEditorBinding(
     othersCharacters(from, to) {
       const runs: CharacterRun[] = [];
       const all = authorRuns(doc, authors());
-      const { markers } = formatsOf(all);
+      const { markers } = formatsOf(textOfRuns(all));
       let offset = 0;
       for (const run of all) {
         const start = offset;
@@ -1310,6 +1315,8 @@ function gapsIn(clock: number, length: number, ranges: readonly ClockRange[] = [
   if (at < end) gaps.push([at - clock, end - clock]);
   return gaps;
 }
+
+const textOfRuns = (runs: readonly { text: string }[]) => runs.map((run) => run.text).join('');
 
 /** The parts of text indexes `[from, to)` outside every range of `ranges`, sorted and disjoint. */
 function outside(from: number, to: number, ranges: readonly Range[]): [number, number][] {
