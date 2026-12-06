@@ -63,15 +63,20 @@ function setup(state?: { server: Y.Doc; bindings: Map<number, string> }) {
     roundCounts,
     server,
     bindings,
-    text: () => view.state.doc.textContent,
+    text: () => binding.text(),
     serverText: () => server.getText(BODY).toString(),
     authors: () => authorRuns(server, bindings).map((run) => [run.author, run.text]),
     select(from: number, to = from) {
       view.dispatch(
-        view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 1, to + 1)),
+        view.state.tr.setSelection(
+          TextSelection.create(view.state.doc, binding.positionOf(from), binding.positionOf(to)),
+        ),
       );
     },
-    caret: () => [view.state.selection.from - 1, view.state.selection.to - 1],
+    caret: () => [
+      binding.indexAt(view.state.selection.from),
+      binding.indexAt(view.state.selection.to),
+    ],
     /** What ProseMirror dispatches for typed text. */
     type(content: string) {
       for (const char of content) view.dispatch(view.state.tr.insertText(char));
@@ -1127,14 +1132,11 @@ describe('writing rounds', () => {
     editor.commit();
     editor.bob((text) => text.insert(5, '\n抱抱！'));
     show(editor, { [ALICE]: 0, [BOB]: 1 });
-    // Her whole line with its line break, as Home then Shift+Down selects it.
-    const walker = document.createTreeWalker(editor.view.dom, NodeFilter.SHOW_TEXT);
-    let lineBreak: Text | null = null;
-    for (let node = walker.nextNode(); node; node = walker.nextNode())
-      if (node.textContent!.includes('\n')) lineBreak = node as Text;
+    // Her whole line with its line break, as Home then Shift+Down selects it: up to the
+    // start of the next line.
     const range = document.createRange();
     range.setStart(editor.view.dom, 0);
-    range.setEnd(lineBreak!, lineBreak!.textContent!.indexOf('\n') + 1);
+    range.setEnd(editor.view.dom.children[1]!, 0);
     getSelection()!.removeAllRanges();
     getSelection()!.addRange(range);
     document.dispatchEvent(new Event('selectionchange'));
@@ -1309,5 +1311,229 @@ describe('writing rounds', () => {
     show(editor, { [ALICE]: 0, [BOB]: 1 });
     editor.binding.setOwnTextOnly(true);
     expect(numbers(editor)).toEqual(['1']);
+  });
+});
+
+describe('one line node per line (markdown-formatting D2)', () => {
+  /** The editor's lines, after checking that none holds a `\n` (invariant 13). */
+  function lines(editor: ReturnType<typeof setup>): string[] {
+    const out: string[] = [];
+    editor.view.state.doc.forEach((line) => {
+      expect(line.type.name).toBe('line');
+      expect(line.textContent).not.toContain('\n');
+      out.push(line.textContent);
+    });
+    return out;
+  }
+  const deletedLength = (update: Uint8Array) =>
+    [...Y.decodeUpdate(update).ds.clients.values()].flat().reduce((n, d) => n + d.len, 0);
+
+  it("[adr:markdown-formatting#13] Enter inside the other person's sentence inserts one \\n the server accepts and splits the line", () => {
+    const editor = alongsideBob(); // 今天很累，抱抱！
+    editor.select(6);
+    editor.press('Enter');
+    editor.commit(); // acceptBatch accepts it
+
+    const update = editor.operations.at(-1)!.update;
+    expect(insertedStrings(update)).toEqual(['\n']);
+    expect(deletedLength(update)).toBe(0);
+    expect(lines(editor)).toEqual(['今天很累，抱', '抱！']);
+    expect(editor.serverText()).toBe('今天很累，抱\n抱！');
+    expect(editor.caret()).toEqual([7, 7]);
+  });
+
+  it('[adr:markdown-formatting#13] Backspace at a line start joins two own lines by deleting one \\n', () => {
+    const editor = setup();
+    editor.type('第一行');
+    editor.press('Enter');
+    editor.type('第二行');
+    editor.commit();
+    editor.select(4);
+    editor.press('Backspace');
+    editor.commit();
+
+    const update = editor.operations.at(-1)!.update;
+    expect(insertedStrings(update)).toEqual([]);
+    expect(deletedLength(update)).toBe(1);
+    expect(lines(editor)).toEqual(['第一行第二行']);
+    expect(editor.caret()).toEqual([3, 3]);
+  });
+
+  it("[adr:markdown-formatting#13] Backspace at a line start never deletes the other person's \\n", () => {
+    const editor = setup();
+    editor.type('我');
+    editor.commit();
+    editor.bob((text) => text.insert(1, '\n'));
+    editor.select(2);
+    editor.press('Backspace');
+
+    expect(lines(editor)).toEqual(['我', '']);
+    expect(editor.caret()).toEqual([1, 1]);
+    expect(editor.operations).toHaveLength(1);
+  });
+
+  it('[adr:markdown-formatting#13] remote inserts and deletes of \\n split and join lines, keeping the caret on its text', () => {
+    const editor = setup();
+    editor.type('今天很累');
+    editor.commit();
+    editor.select(4);
+    editor.bob((text) => text.insert(2, '\n\n抱'));
+    expect(lines(editor)).toEqual(['今天', '', '抱很累']);
+    expect(editor.caret()).toEqual([7, 7]);
+    editor.bob((text) => text.delete(2, 2));
+    expect(lines(editor)).toEqual(['今天抱很累']);
+    expect(editor.caret()).toEqual([5, 5]);
+  });
+
+  it('[adr:markdown-formatting#13] pastes several lines as one operation of splits', () => {
+    const editor = setup();
+    editor.type('前后');
+    editor.select(1);
+    editor.paste('一\r\n二\n\n三');
+    editor.commit();
+
+    expect(lines(editor)).toEqual(['前一', '二', '', '三后']);
+    expect(editor.serverText()).toBe('前一\n二\n\n三后');
+    expect(insertedStrings(editor.operations.at(-1)!.update)).toEqual(['一\n二\n\n三']);
+    expect(editor.caret()).toEqual([7, 7]);
+  });
+
+  it('[adr:markdown-formatting#13] undo and redo cross lines', () => {
+    const editor = setup();
+    editor.type('一');
+    editor.press('Enter');
+    editor.type('二');
+    editor.press('z', { ctrlKey: true });
+    expect(lines(editor)).toEqual(['']);
+    editor.press('y', { ctrlKey: true });
+    expect(lines(editor)).toEqual(['一', '二']);
+    editor.select(1);
+    editor.paste('\n\n');
+    editor.press('z', { ctrlKey: true });
+    expect(lines(editor)).toEqual(['一', '二']);
+    editor.commit();
+    expect(editor.serverText()).toBe('一\n二');
+  });
+
+  it('[adr:markdown-formatting#13] a line break arriving during a composition splits the line once it ends', () => {
+    const editor = setup();
+    editor.type('今天很累');
+    editor.commit();
+    editor.select(4);
+    const { view } = editor;
+    view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    view.dispatch(view.state.tr.insertText('z'));
+    editor.bob((text) => text.insert(2, '\n'));
+    expect(lines(editor)).toEqual(['今天很累z']);
+    view.dispatch(view.state.tr.insertText('在', 5, 6));
+    view.dom.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    view.dispatch(view.state.tr.setMeta('composition', 1).insertText('在', 5, 6));
+    editor.commit();
+
+    expect(lines(editor)).toEqual(['今天', '很累在']);
+    expect(editor.serverText()).toBe('今天\n很累在');
+    expect(editor.caret()).toEqual([6, 6]);
+  });
+
+  it('[adr:markdown-formatting#13] input read back from the page with a \\n in a line becomes a split', () => {
+    const editor = setup();
+    editor.type('前后');
+    const { view } = editor;
+    view.dispatch(view.state.tr.insertText('\n', 2, 2));
+    editor.commit();
+
+    expect(lines(editor)).toEqual(['前', '后']);
+    expect(editor.serverText()).toBe('前\n后');
+  });
+
+  it('[adr:markdown-formatting#13] keeps the lines equal to Y.Text through random local and remote edits', () => {
+    // A small seeded generator, so a failure replays the same sequence.
+    let seed = 20261206;
+    const random = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!;
+    const below = (n: number) => Math.floor(random() * (n + 1));
+    const snippet = () => pick(['一', '二三', '\n', 'a\nb', '\n\n', '好\n', '🙂', '- '] as const);
+
+    const editor = setup();
+    let most = 0;
+    // A place between two characters, never inside an emoji's surrogate pair, which no
+    // caret or selection of a browser reaches.
+    const whole = (text: string, i: number) => (/[\udc00-\udfff]/.test(text[i] ?? '') ? i - 1 : i);
+    const at = (n: number) => whole(editor.text(), below(n));
+    for (let step = 0; step < 400; step++) {
+      const length = editor.text().length;
+      switch (
+        pick([
+          'type',
+          'enter',
+          'backspace',
+          'delete',
+          'paste',
+          'undo',
+          'redo',
+          'bob',
+          'bobDelete',
+        ] as const)
+      ) {
+        case 'type':
+          editor.select(at(length));
+          editor.type(pick(['你', 'x', '。']));
+          break;
+        case 'enter':
+          editor.select(at(length));
+          editor.press('Enter', { shiftKey: random() < 0.3 });
+          break;
+        case 'backspace':
+        case 'delete':
+          editor.select(at(length));
+          editor.press(random() < 0.5 ? 'Backspace' : 'Delete');
+          editor.release('Backspace');
+          editor.release('Delete');
+          break;
+        case 'paste': {
+          const from = at(length);
+          editor.select(from, whole(editor.text(), from + below(Math.min(2, length - from))));
+          editor.paste(snippet());
+          break;
+        }
+        case 'undo':
+          editor.press('z', { ctrlKey: true });
+          break;
+        case 'redo':
+          editor.press('y', { ctrlKey: true });
+          break;
+        case 'bob':
+          editor.commit();
+          editor.bob((text) => text.insert(whole(text.toString(), below(text.length)), snippet()));
+          break;
+        case 'bobDelete': {
+          editor.commit();
+          let offset = 0;
+          const own = authorRuns(editor.server, editor.bindings).flatMap((run) => {
+            const start = offset;
+            offset += run.text.length;
+            return run.author === BOB ? [{ start, end: offset }] : [];
+          });
+          if (!own.length) break;
+          const run = pick(own);
+          const text = editor.serverText();
+          const from = whole(text, run.start + below(run.end - run.start - 1));
+          const to = whole(text, from + 1 + below(run.end - from - 1));
+          if (to > from) editor.bob((body) => body.delete(from, to - from));
+          break;
+        }
+      }
+      editor.commit();
+      expect(lines(editor).join('\n'), `step ${step}`).toBe(editor.serverText());
+      most = Math.max(most, lines(editor).length);
+    }
+    // The run really went through many lines and operations.
+    expect(most).toBeGreaterThan(10);
+    expect(editor.operations.length).toBeGreaterThan(150);
   });
 });

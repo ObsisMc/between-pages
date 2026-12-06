@@ -22,14 +22,23 @@ import {
   type Selection,
   type Transaction,
 } from 'prosemirror-state';
-import { Mapping, Transform, type Step } from 'prosemirror-transform';
+import { Mapping, ReplaceStep, Transform, type Step } from 'prosemirror-transform';
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import * as Y from 'yjs';
 import { hasControlCharacter, pasteFits, plainText } from './input.ts';
 import { changesOf, intentOf, type Change, type EditIntent } from './intent.ts';
 import { createMarginBars } from './margin-bars.ts';
 import { erase, ownsRange, spansOf, type Span } from './protection.ts';
-import { docOf, indexOf, lengthOf, schema, textOf } from './schema.ts';
+import {
+  docOf,
+  indexOf,
+  lengthOf,
+  positions,
+  posOf,
+  replaceText,
+  textOf,
+  textOfDoc,
+} from './schema.ts';
 import { createWriteSessions } from './write-session.ts';
 
 /** One change in the editor: one Yjs transaction and what it meant (kernel ADR D13, D7). */
@@ -95,6 +104,12 @@ export type EditorBinding = {
     caret: Caret | null,
     label: { name: string; className: string | null },
   ): void;
+  /** The text the editor shows, lines joined by `\n`; during a composition, with its candidate. */
+  text(): string;
+  /** The document position of a text index (markdown-formatting D2: line `k` adds `k + 1`). */
+  positionOf(index: number): number;
+  /** The text index of a document position; between two lines, the end of the first. */
+  indexAt(pos: number): number;
   /** The character at a text index, by identity, with its author; null past the end. */
   characterAt(index: number): { client: number; clock: number; author: string } | null;
   /**
@@ -310,34 +325,40 @@ export function createEditorBinding(
   const remote = new Map<string, { caret: Caret; name: string; className: string | null }>();
 
   /** Where a remote caret is now, or null while its text has not arrived. */
-  function placeOf({ anchor, head }: Caret): { from: number; to: number; head: number } | null {
+  function placeOf(
+    { anchor, head }: Caret,
+    pos: (index: number) => number,
+  ): { from: number; to: number; head: number } | null {
     const at = (bytes: Uint8Array) =>
       Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(bytes), doc)?.index;
     const a = at(anchor);
     const h = at(head);
     if (a === undefined || h === undefined) return null;
-    return { from: Math.min(a, h) + 1, to: Math.max(a, h) + 1, head: h + 1 };
+    return { from: pos(Math.min(a, h)), to: pos(Math.max(a, h)), head: pos(h) };
   }
 
   function decorationsOf(pmDoc: Node, selection?: Selection): DecorationSet {
     stateSelected =
-      selection && !selection.empty ? { from: selection.from - 1, to: selection.to - 1 } : null;
+      selection && !selection.empty
+        ? { from: indexOf(pmDoc, selection.from), to: indexOf(pmDoc, selection.to) }
+        : null;
     if (
       composition ||
       (!authorClass && !ownOnly && !remote.size && !flashed && !marked && !roundKeys)
     )
       return DecorationSet.empty;
     const marks: Decoration[] = [];
+    const pos = positions(pmDoc);
     if (flashed) {
       const at = (position: Y.RelativePosition) =>
         Y.createAbsolutePositionFromRelativePosition(position, doc)?.index;
       const from = at(flashed.from);
       const to = at(flashed.to);
       if (from !== undefined && to !== undefined && to > from)
-        marks.push(Decoration.inline(from + 1, to + 1, { class: 'unread-flash' }));
+        marks.push(Decoration.inline(pos(from), pos(to), { class: 'unread-flash' }));
     }
     for (const [user, { caret, name, className }] of remote) {
-      const place = placeOf(caret);
+      const place = placeOf(caret, pos);
       if (!place || (ownOnly && user !== userId)) continue;
       const tint = ['remote-selection', className].filter(Boolean).join(' ');
       if (place.to > place.from)
@@ -357,24 +378,25 @@ export function createEditorBinding(
       );
     }
     const runs = authorRuns(doc, authors());
-    if (roundKeys) marks.push(...roundDecorations(runs, roundKeys));
+    if (roundKeys) marks.push(...roundDecorations(runs, roundKeys, pos));
     let offset = 0;
     for (const run of runs) {
-      const from = offset + 1;
+      const start = offset;
       offset += run.text.length;
       const classes = [
         authorClass?.(run.author),
         ownOnly && run.author !== userId ? 'author-hidden' : null,
       ].filter(Boolean);
       if (classes.length)
-        marks.push(Decoration.inline(from, offset + 1, { class: classes.join(' ') }));
+        marks.push(Decoration.inline(pos(start), pos(offset), { class: classes.join(' ') }));
       if (marked && !ownOnly && run.author !== userId) {
         const { clock, client } = run;
         const length = run.text.length;
+        const from = start;
         const mark =
           (cls: string) =>
           ([start, end]: [number, number]) =>
-            marks.push(Decoration.inline(from + start, from + end, { class: cls }));
+            marks.push(Decoration.inline(pos(from + start), pos(from + end), { class: cls }));
         gapsIn(clock, length, marked.seen.get(client)).forEach(mark('day-text-unread'));
         coveredIn(clock, length, marked.light.get(client)).forEach(mark('day-text-kept'));
       }
@@ -388,6 +410,7 @@ export function createEditorBinding(
   function roundDecorations(
     runs: { author: string; client: number; clock: number; text: string }[],
     keys: RoundKeys,
+    pos: (index: number) => number,
   ): Decoration[] {
     const pending = keys.pending();
     const pieces = keyRuns(runs, keys.ranges(), (author) => (author === userId ? pending : null));
@@ -408,14 +431,14 @@ export function createEditorBinding(
     let index = 0;
     pieces.forEach((piece, i) => {
       const { round, mark } = rounds[i]!;
-      const from = index + 1;
+      const start = index;
       index += piece.text.length;
       if (round === null) return;
       const hidden = ownOnly && piece.author !== userId;
       if (passage?.author !== piece.author || passage.round !== round)
         passage = { key: `${piece.client}:${piece.clock}`, author: piece.author, round };
       if (inRoundFocus(round, focus) && !hidden)
-        out.push(Decoration.inline(from, index + 1, { class: 'round-current' }));
+        out.push(Decoration.inline(pos(start), pos(index), { class: 'round-current' }));
       if (mark === null) return;
       const at = { client: piece.client, clock: piece.clock + mark - 1 };
       shown.set(passage.key, { round, ...at });
@@ -424,9 +447,9 @@ export function createEditorBinding(
           from: shownNumbers.get(passage.key)?.round ?? null,
           until: now + ROUND_FADE_MS,
         });
-      if (!hidden && from + mark !== composingAt)
+      if (!hidden && pos(start + mark) !== composingAt)
         out.push(
-          numberWidget(from + mark, passage.key, round, {
+          numberWidget(pos(start + mark), passage.key, round, {
             tucked: tucksRoundNumber(piece.text[mark - 1]),
             now,
           }),
@@ -443,8 +466,8 @@ export function createEditorBinding(
     const text = leaving.length ? runs.map((run) => run.text).join('') : '';
     for (const gone of leaving) {
       const at = indexOfCharacter(runs, gone.client, gone.clock);
-      if (at !== null && at + 2 !== composingAt)
-        out.push(leavingWidget(at + 2, gone.round, tucksRoundNumber(text[at])));
+      if (at !== null && pos(at + 1) !== composingAt)
+        out.push(leavingWidget(pos(at + 1), gone.round, tucksRoundNumber(text[at])));
     }
     shownNumbers = shown;
     for (const [key, fade] of fading) if (fade.until <= now) fading.delete(key);
@@ -590,6 +613,7 @@ export function createEditorBinding(
         // Every update may move or change the unread lines.
         new Plugin({ view: (shown) => createMarginBars(shown) }),
         keymap({
+          // Both split the line: there is only one kind of line break (invariant 13).
           Enter: () => insert('\n'),
           'Shift-Enter': () => insert('\n'),
           'Mod-z': () => history('undo'),
@@ -599,6 +623,8 @@ export function createEditorBinding(
       ],
     }),
     attributes: { role: 'textbox', 'aria-multiline': 'true', style: 'white-space: pre-wrap' },
+    // One `\n` between lines, as `Y.Text` holds them; ProseMirror would put an empty line.
+    clipboardTextSerializer: (slice) => slice.content.textBetween(0, slice.content.size, '\n'),
     dispatchTransaction: dispatch,
     handleKeyDown: (_view, event) => {
       if (event.key === 'Escape' && (highlighted || hovered || held !== null)) {
@@ -738,13 +764,13 @@ export function createEditorBinding(
     const indexAt = (node: globalThis.Node, offset: number, outside: number) => {
       if (!view.dom.contains(node)) return outside;
       try {
-        return view.posAtDOM(node, offset) - 1;
+        return indexOf(view.state.doc, view.posAtDOM(node, offset));
       } catch {
         // A position inside a widget: the number's place, a passage's end.
         return outside;
       }
     };
-    const end = view.state.doc.content.size - 2;
+    const end = lengthOf(view.state.doc);
     selected =
       range && range.intersectsNode(view.dom)
         ? {
@@ -788,12 +814,15 @@ export function createEditorBinding(
     reportCaret(tr);
   }
 
-  function applyTransaction(tr: Transaction) {
+  function applyTransaction(input: Transaction) {
+    let tr = input;
     if (tr.getMeta(MIRROR) || !tr.docChanged) return view.updateState(view.state.apply(tr));
     if (!writable()) return view.updateState(view.state);
     if (composition || view.composing || tr.getMeta('composition') !== undefined)
       return compose(tr);
     const edits = editsOf(tr);
+    // Input read back from the page may carry a `\n` into a line; it is redone as splits.
+    if (carriesLineBreak(tr)) tr = rewritten(edits);
     const refusal = touchesForeignText(tr)
       ? 'FOREIGN_TEXT'
       : edits.some((edit) => hasControlCharacter(edit.inserted))
@@ -802,6 +831,30 @@ export function createEditorBinding(
     if (refusal) return refuse(refusal);
     commit(edits);
     view.updateState(view.state.apply(tr));
+  }
+
+  /** Whether a step puts text holding a `\n` into a line (invariant 13). */
+  function carriesLineBreak(tr: Transaction): boolean {
+    return tr.steps.some((step) => {
+      if (!(step instanceof ReplaceStep)) return false;
+      let found = false;
+      step.slice.content.descendants((node) => {
+        if (node.isText && node.text!.includes('\n')) found = true;
+      });
+      return found;
+    });
+  }
+
+  /** The same edits as one transaction of splits and joins, caret after the last. */
+  function rewritten(edits: readonly Edit[]): Transaction {
+    const tr = view.state.tr;
+    for (const { from, to, inserted } of edits) replaceText(tr, from, to, inserted);
+    const last = edits.at(-1);
+    if (last)
+      tr.setSelection(
+        TextSelection.create(tr.doc, posOf(tr.doc, last.from + last.inserted.length)),
+      );
+    return tr;
   }
 
   /**
@@ -893,7 +946,7 @@ export function createEditorBinding(
     const { deferred } = composition!;
     const net = netChange(composition!);
     const toCurrent = (index: number, assoc: number) =>
-      indexOf(deferred.doc, deferred.mapping.map(index + 1, assoc));
+      indexOf(deferred.doc, deferred.mapping.map(posOf(deferred.before, index), assoc));
     if (!net) {
       composition = undefined;
       if (deferred.docChanged)
@@ -916,7 +969,8 @@ export function createEditorBinding(
     // The observer still reads the pre-edit text from `deferred`, so clear afterwards.
     commit([edit]);
     composition = undefined;
-    if (deferred.docChanged) rebuild(from + edit.inserted.length);
+    // A composed `\n` (some keyboards confirm with one) becomes a split like any other.
+    if (deferred.docChanged || edit.inserted.includes('\n')) rebuild(from + edit.inserted.length);
   }
 
   /**
@@ -945,9 +999,12 @@ export function createEditorBinding(
 
   /** Shows `Y.Text` again, for when the editor displayed text the document does not have. */
   function rebuild(caret: number) {
-    const content = text.length ? schema.text(text.toString()) : [];
-    const tr = view.state.tr.replaceWith(1, view.state.doc.content.size - 1, content);
-    tr.setSelection(TextSelection.create(tr.doc, Math.min(caret, text.length) + 1));
+    const tr = view.state.tr.replaceWith(
+      0,
+      view.state.doc.content.size,
+      docOf(text.toString()).content,
+    );
+    tr.setSelection(TextSelection.create(tr.doc, posOf(tr.doc, caret)));
     view.dispatch(tr.setMeta(MIRROR, true));
   }
 
@@ -967,14 +1024,15 @@ export function createEditorBinding(
     view.dispatch(tr.setMeta(MIRROR, true));
   }
 
+  /** A remote `\n` splits a line and a removed one joins two, as typed ones do. */
   function applyDelta(tr: Transform, delta: Y.YTextEvent['delta']) {
-    let pos = 1;
+    let index = 0;
     for (const op of delta) {
-      if (op.retain !== undefined) pos += op.retain;
-      if (op.delete !== undefined) tr.delete(pos, pos + op.delete);
+      if (op.retain !== undefined) index += op.retain;
+      if (op.delete !== undefined) replaceText(tr, index, index + op.delete, '');
       if (typeof op.insert === 'string') {
-        tr.insert(pos, schema.text(op.insert));
-        pos += op.insert.length;
+        replaceText(tr, index, index, op.insert);
+        index += op.insert.length;
       }
     }
   }
@@ -990,14 +1048,21 @@ export function createEditorBinding(
     if ('caret' in result) {
       heldAfterJump = true;
       return view.dispatch(
-        state.tr.setSelection(TextSelection.create(state.doc, result.caret + 1)),
+        state.tr.setSelection(TextSelection.create(state.doc, posOf(state.doc, result.caret))),
       );
     }
-    view.dispatch(state.tr.delete(result.from + 1, result.to + 1));
+    view.dispatch(replaceText(state.tr, result.from, result.to, '') as Transaction);
   }
 
+  /** Replaces the selection with `content`, caret after it; a `\n` splits the line. */
   function insert(content: string): boolean {
-    view.dispatch(view.state.tr.insertText(content));
+    const { state } = view;
+    const from = indexOf(state.doc, state.selection.from);
+    const to = indexOf(state.doc, state.selection.to);
+    const tr = replaceText(state.tr, from, to, content) as Transaction;
+    view.dispatch(
+      tr.setSelection(TextSelection.create(tr.doc, posOf(tr.doc, from + content.length))),
+    );
     return true;
   }
 
@@ -1009,7 +1074,7 @@ export function createEditorBinding(
     const spans = from < to ? spansOf(doc, authors(), userId) : [];
     const replaced = spans.filter((span) => span.end > from && span.start < to).length;
     if (!pasteFits(content, replaced)) return onRefuse('PASTE_TOO_LARGE');
-    view.dispatch(state.tr.insertText(content, state.selection.from, state.selection.to));
+    insert(content);
   }
 
   function history(direction: 'undo' | 'redo'): boolean {
@@ -1033,6 +1098,9 @@ export function createEditorBinding(
 
   return {
     view,
+    text: () => textOfDoc(view.state.doc),
+    positionOf: (index) => posOf(view.state.doc, index),
+    indexAt: (pos) => indexOf(view.state.doc, pos),
     applyUpdate(update, bindings) {
       for (const [client, user] of bindings) bound.set(client, user);
       // Every visible character needs an author before it is shown, or the next edit's

@@ -173,7 +173,8 @@ test('DATE-07 lists the own diaries in the feed, newest first, in full, and open
 
   await dates.first().getByRole('link').first().click();
   await expect(page).toHaveURL(new RegExp(`/days/${today}$`));
-  await expect(editor(page)).toHaveText('今天的第一行\n第二行');
+  // One element per line (markdown-formatting D2): the lines as the page lays them out.
+  await expect(editor(page)).toHaveText('今天的第一行\n第二行', { useInnerText: true });
 });
 
 test('SYNC-04 two devices of one account edit together without overwriting', async ({

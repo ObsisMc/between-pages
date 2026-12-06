@@ -170,7 +170,8 @@ test('[adr:unread-and-day-page#6] [adr:unread-and-day-page#8] READ-01 SYNC-06 op
 
   // "下一处未读" brings the unread passage about a third down the page, highlighted.
   await b.locator('.day-scroll').getByRole('button', { name: '下一处未读' }).click();
-  const flash = b.locator('.unread-flash');
+  // A passage over several lines is one highlighted element per line; its first line.
+  const flash = b.locator('.unread-flash').first();
   await expect(flash).toBeVisible();
   const page = await leftPage(b);
   const flashTop = await b.evaluate(

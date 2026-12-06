@@ -248,11 +248,22 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   // Nothing shows until a round is looked at (D5).
   await expect(theirs(b).locator('.round-mark').first()).toHaveCSS('opacity', '0');
   await expect(theirs(b).locator('.round-mark-shown')).toHaveCount(0);
+  // The tinted text, its lines joined by `\n`: the editor holds one element per line
+  // (markdown-formatting D2), so a line break is the step from one line to the next.
   const tintedIn = (page: Page) =>
     theirs(page)
       .locator('.round-current')
-      .allTextContents()
-      .then((texts) => texts.join(''));
+      .evaluateAll((tints) => {
+        let text = '';
+        let line: Element | null = null;
+        for (const tint of tints) {
+          const at = tint.closest('.editor-line');
+          if (line && at !== line) text += '\n';
+          text += tint.textContent;
+          line = at;
+        }
+        return text;
+      });
   const tinted = () => tintedIn(b);
   const MORNING = '早上去公园散步，风很大。抱抱！';
   const EVENING = '（又去了一次）\n晚上又补了一段。';
