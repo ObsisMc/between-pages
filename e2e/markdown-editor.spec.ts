@@ -231,3 +231,81 @@ test('[adr:markdown-formatting#12] FMT-10 the info line sticks to the top of a l
   await expect(info.locator('.info-short')).toHaveCount(0, { timeout: 30_000 });
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器');
 });
+
+test('[adr:markdown-formatting#11] FMT-12 emojis come from the picker, ⌘⇧E and the colon candidates, never from another site', async ({
+  browser,
+  browserName,
+}) => {
+  test.setTimeout(90_000);
+  const elsewhere: string[] = [];
+  const page = await writeToday(browser, `mdemoji-${browserName}-${run}`, {
+    before: async (page) => {
+      page.on('request', (request) => {
+        const { hostname } = new URL(request.url());
+        if (hostname !== 'localhost' && hostname !== '127.0.0.1') elsewhere.push(request.url());
+      });
+    },
+  });
+  await editor(page).click();
+  await page.keyboard.type('今天');
+
+  // The info line's button opens the picker at the caret; a pick goes in and it stays open.
+  await page.getByRole('button', { name: '插入表情' }).click();
+  const picker = page.getByRole('dialog', { name: '表情' });
+  await picker.getByRole('searchbox', { name: '搜索表情' }).fill('日落');
+  await picker.getByRole('gridcell', { name: '日落', exact: true }).click();
+  await expect.poll(() => raw(page)).toBe('今天🌇');
+  await expect(picker).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
+
+  await page.keyboard.press('ControlOrMeta+Shift+E');
+  await expect(picker).toBeVisible();
+  // What was picked last comes first.
+  await expect(picker.getByRole('group', { name: '最近' }).getByRole('button')).toHaveText(['🌇']);
+  await page.keyboard.press('Escape');
+
+  // A Chinese colon and a name: the candidates, Enter puts the first in place of the query.
+  await editor(page).focus();
+  await page.keyboard.type('：日出');
+  const candidates = page.getByRole('listbox', { name: '表情候选' });
+  await expect(candidates.getByRole('option').first()).toContainText('🌅');
+  await page.keyboard.press('Enter');
+  await expect(candidates).toHaveCount(0);
+  await expect.poll(() => raw(page)).toBe('今天🌇🌅');
+  // A colon then a space is only a colon.
+  await page.keyboard.type(':sun ');
+  await expect(candidates).toHaveCount(0);
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
+  expect(elsewhere).toEqual([]);
+});
+
+test('[adr:markdown-formatting#11] FMT-12 on a phone the emoji panel takes the keyboard’s place and gives it back', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'only Chromium emulates a phone’s coarse pointer');
+  test.setTimeout(90_000);
+  const page = await writeToday(browser, `mdpanel-${browserName}-${run}`, {
+    viewport: { width: 375, height: 740 },
+    touch: true,
+  });
+  await editor(page).tap();
+  await page.keyboard.type('早');
+  const toolbar = page.getByRole('toolbar', { name: '格式' });
+  await toolbar.getByRole('button', { name: '表情' }).tap();
+  const panel = page.getByRole('dialog', { name: '表情' });
+  await expect(panel).toBeVisible();
+  await expect(editor(page)).not.toBeFocused();
+  // The bar sits on the panel.
+  const bar = (await toolbar.boundingBox())!;
+  const below = (await panel.boundingBox())!;
+  expect(bar.y + bar.height).toBeLessThanOrEqual(below.y + 1);
+  await panel.getByRole('gridcell').first().tap();
+  await panel.getByRole('gridcell').first().tap();
+  await expect.poll(async () => [...(await raw(page))].length).toBe(3);
+  await toolbar.getByRole('button', { name: '键盘' }).tap();
+  await expect(panel).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
+});

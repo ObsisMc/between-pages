@@ -491,6 +491,22 @@
     opacity: 0.45;
   }
 
+  /* The emoji picker's cells (D11): the one under the mouse or the arrow keys is tinted. */
+  .emoji-cell {
+    display: flex;
+    width: 2.25rem;
+    height: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    font-size: 1.4rem;
+  }
+
+  .emoji-cell[data-active],
+  .emoji-cell:hover {
+    background-color: var(--color-accent);
+  }
+
   /* A short Markdown text read as written (D11). */
   .markdown-text {
     white-space: pre-wrap;

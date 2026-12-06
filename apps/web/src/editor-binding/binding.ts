@@ -49,6 +49,7 @@ import {
   textOf,
   textOfDoc,
 } from './schema.ts';
+import { caretRect, typingPlugins, type TypingOptions } from './typing.ts';
 import { createWriteSessions } from './write-session.ts';
 
 /** One change in the editor: one Yjs transaction and what it meant (kernel ADR D13, D7). */
@@ -92,7 +93,7 @@ export type EditorBindingOptions = {
   onRefuse: (refusal: Refusal) => void;
   /** How many rounds the text shows changed (0 for none), as numbers are drawn (D5). */
   onRoundCount?: (count: number) => void;
-};
+} & TypingOptions;
 
 export type EditorBinding = {
   /** For mounting and focus; every transaction dispatched to it passes the same checks. */
@@ -205,6 +206,13 @@ export type EditorBinding = {
    * the user's own markers, or takes it away; false when there is nothing it can do here.
    */
   format(action: FormatAction): boolean;
+  /**
+   * Puts `text` at the selection as typing it would, checked like typing; with `from`, the
+   * text from index `from` to the selection goes (an emoji replacing its `:` query, D11).
+   */
+  insert(text: string, from?: number): boolean;
+  /** The caret's box on screen. */
+  caretRect(): DOMRect;
   destroy(): void;
 };
 
@@ -257,7 +265,15 @@ type Composition = { start: Node; steps: Step[]; deferred: Transform };
  */
 export function createEditorBinding(
   place: HTMLElement,
-  { userId, authorClass, onCaret, onOperation, onRefuse, onRoundCount }: EditorBindingOptions,
+  {
+    userId,
+    authorClass,
+    onCaret,
+    onOperation,
+    onRefuse,
+    onRoundCount,
+    ...typing
+  }: EditorBindingOptions,
 ): EditorBinding {
   const doc = createDiaryDoc();
   const text = doc.getText(BODY);
@@ -661,6 +677,7 @@ export function createEditorBinding(
           frozen: () => composition !== undefined,
           onTask: (line) => runFormat((context) => toggleTask(context, line)),
         }),
+        ...typingPlugins(typing),
         // Every update may move or change the unread lines.
         new Plugin({ view: (shown) => createMarginBars(shown) }),
         keymap({
@@ -1316,6 +1333,19 @@ export function createEditorBinding(
       refocus();
     },
     format: (action) => runFormat(commandOf(action)),
+    insert(content, from) {
+      if (composition || view.composing || !writable() || selectionLeaves()) return false;
+      if (from !== undefined) {
+        const { doc, selection } = view.state;
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.create(doc, posOf(doc, from), Math.max(selection.to, posOf(doc, from))),
+          ),
+        );
+      }
+      return insert(content);
+    },
+    caretRect: () => caretRect(view),
     destroy() {
       document.removeEventListener('pointerdown', pressOutside, true);
       document.removeEventListener('selectionchange', selectionChanged);

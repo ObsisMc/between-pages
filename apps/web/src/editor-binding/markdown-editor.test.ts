@@ -109,3 +109,43 @@ describe('createMarkdownEditor', () => {
     expect(field.view.dom.querySelectorAll('.md-hidden')).toHaveLength(2);
   });
 });
+
+describe('createMarkdownEditor and the emoji entry', () => {
+  it('[adr:markdown-formatting#11] reports the text before the caret, lets keys go to the candidates first and replaces a query with an emoji', () => {
+    // jsdom lays nothing out: the caret's place is a zero box.
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    const place = document.createElement('div');
+    document.body.append(place);
+    const carets: (string | null)[] = [];
+    const keys: string[] = [];
+    let emojiKeys = 0;
+    let value = '';
+    editor = createMarkdownEditor(place, {
+      value: '',
+      onChange: (text) => (value = text),
+      label: '备注',
+      maxLength: 200,
+      onCaretText: (caret) => carets.push(caret && caret.before),
+      onKey: (event) => {
+        keys.push(event.key);
+        return event.key === 'Enter';
+      },
+      onEmojiKey: () => emojiKeys++,
+    });
+    const { view } = editor;
+    view.focus();
+    for (const char of '看到：日落') view.dispatch(view.state.tr.insertText(char));
+    expect(carets.at(-1)).toBe('看到：日落');
+    // Enter went to the candidates, not to a new line.
+    view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(keys).toEqual(['Enter']);
+    expect(value).toBe('看到：日落');
+    editor.insert('🌇', 2);
+    expect(value).toBe('看到🌇');
+    view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'e', ctrlKey: true, shiftKey: true, bubbles: true }),
+    );
+    expect(emojiKeys).toBe(1);
+  });
+});

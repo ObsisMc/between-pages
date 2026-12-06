@@ -11,6 +11,7 @@ import {
   type FormatAction,
   type Refusal,
   type RoundKeys,
+  type TypingOptions,
 } from '../editor-binding/index.ts';
 import {
   JournalUnavailable,
@@ -143,6 +144,12 @@ export type DiarySession = {
   composing(): boolean;
   /** A toolbar button's format command on the editor's selection (markdown-formatting D6). */
   format(action: FormatAction): void;
+  /** Puts an emoji at the selection, checked like typing; with `from`, replacing from there (D11). */
+  insert(text: string, from?: number): void;
+  /** The caret's box on screen, null before the editor opens. */
+  caretRect(): DOMRect | null;
+  focus(): void;
+  blur(): void;
   /**
    * Brings an unread passage to about a third from the top of the window and highlights it
    * briefly (D4): the first one, or the next one after the window, else (with `wrap`) the
@@ -210,6 +217,8 @@ export type DiarySessionOptions = {
    * diary's tracker reports goes there, and what it keeps of this diary is drawn light.
    */
   marks?: ReadMarks | undefined;
+  /** The emoji entry's hooks into the editor (markdown-formatting D11). */
+  typing?: TypingOptions | undefined;
 };
 
 export function createDiarySession({
@@ -224,6 +233,7 @@ export function createDiarySession({
   keepPosition,
   scroller,
   marks,
+  typing,
 }: DiarySessionOptions): DiarySession {
   let state: DiaryState = {
     phase: 'opening',
@@ -323,6 +333,7 @@ export function createDiarySession({
       },
       onRefuse: (reason) => set({ refusal: { reason, count: (state.refusal?.count ?? 0) + 1 } }),
       onRoundCount: (rounds) => set({ rounds }),
+      ...typing,
     });
     if (state.ownOnly) editor.setOwnTextOnly(true);
     showMarks(editor);
@@ -954,6 +965,10 @@ export function createDiarySession({
     dragRound: (round) => editor?.dragRound(round),
     composing: () => editor?.view.composing ?? false,
     format: (action) => void editor?.format(action),
+    insert: (text, from) => void editor?.insert(text, from),
+    caretRect: () => editor?.caretRect() ?? null,
+    focus: () => editor?.view.focus(),
+    blur: () => (editor?.view.dom as HTMLElement | undefined)?.blur(),
     async deleteDrafts(draftIds) {
       for (const draftId of draftIds) await journal?.deleteDraft(draftId);
       await refreshDrafts();

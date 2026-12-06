@@ -214,7 +214,10 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
       'editor-binding': [],
       // markdown-formatting D6, D11: the format bar and `MarkdownField`, on the editor
       // binding's schema, formats and commands.
-      'markdown-field': ['editor-binding', 'ui'],
+      'markdown-field': ['editor-binding', 'emoji', 'ui'],
+      // markdown-formatting D11: the picker, the phone's panel and the `:` candidates, on the
+      // bundled emoji data; they know no editor, only what it hands them.
+      emoji: ['ui'],
       journal: [],
       sender: ['journal'],
       'sync-client': ['api'],
@@ -275,6 +278,7 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
         'day-feed',
         'editor-binding',
         'markdown-field',
+        'emoji',
         'journal',
         'sender',
         'sync-client',
