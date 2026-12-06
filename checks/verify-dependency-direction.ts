@@ -212,8 +212,8 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
       // knows no data, so the shell, the home and the diary hand it what it shows.
       pwa: ['ui'],
       'editor-binding': [],
-      // markdown-formatting D6, D11: the format bar and, from 落地顺序 6, `MarkdownField`, on
-      // the editor binding's schema, formats and commands.
+      // markdown-formatting D6, D11: the format bar and `MarkdownField`, on the editor
+      // binding's schema, formats and commands.
       'markdown-field': ['editor-binding', 'ui'],
       journal: [],
       sender: ['journal'],
@@ -257,8 +257,10 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
       // space-records: the entry dot, seen reports, unread jumps and the read-only notice
       // every space feature uses; features import it and never each other.
       'space-common': ['api', 'ui'],
-      wishes: ['api', 'space-common', 'shell', 'ui'],
-      anniversaries: ['api', 'space-common', 'shell', 'ui'],
+      // markdown-formatting D11: the card and the notes are written in `MarkdownField` and
+      // read as `day-text` reads a diary.
+      wishes: ['api', 'day-text', 'markdown-field', 'space-common', 'shell', 'ui'],
+      anniversaries: ['api', 'day-text', 'markdown-field', 'space-common', 'shell', 'ui'],
       // shared-pages D7: a page's text is a diary's session; only its list reads the journal,
       // for input left on a page deleted meanwhile.
       'shared-pages': ['api', 'diary', 'journal', 'space-common', 'shell', 'ui'],

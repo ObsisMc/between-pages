@@ -34,11 +34,12 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-  Textarea,
   ToggleGroup,
   ToggleGroupItem,
   cn,
 } from '../ui/index.ts';
+import { MarkdownText } from '../day-text/index.ts';
+import { MarkdownField } from '../markdown-field/index.ts';
 import {
   useOccasions,
   useWishes,
@@ -215,15 +216,13 @@ function WishForm({
       </Label>
       {withNote && (
         <>
-          <Label>
-            备注
-            <Input
-              value={fields.note}
-              maxLength={500}
-              placeholder="尺码、颜色、哪个牌子都行"
-              onChange={(e) => set({ note: e.target.value })}
-            />
-          </Label>
+          <MarkdownField
+            label="备注"
+            value={fields.note}
+            maxLength={500}
+            placeholder="尺码、颜色、哪个牌子都行"
+            onChange={(note) => set({ note })}
+          />
           <Hearts value={fields.want} onChange={(want) => set({ want })} />
         </>
       )}
@@ -390,7 +389,7 @@ function WishFace({ wish }: { wish: Wish }) {
       <p className="font-serif text-xl">
         {wish.name} <UnreadLabel unread={wish.unread} />
       </p>
-      {wish.note && <p className="mt-1 text-sm text-ink-soft">{wish.note}</p>}
+      {wish.note && <MarkdownText text={wish.note} className="mt-1 text-sm text-ink-soft" />}
       {wish.want !== null && (
         <p className="mt-1 text-sm">
           <Hearts value={wish.want} />
@@ -470,7 +469,11 @@ function CardEditor({
   if (readOnly || !open)
     return (
       <>
-        {showCard && gift.card && <blockquote className={cardClass}>{gift.card.text}</blockquote>}
+        {showCard && gift.card && (
+          <blockquote className={cardClass}>
+            <MarkdownText text={gift.card.text} />
+          </blockquote>
+        )}
         {!readOnly && (
           <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
             {gift.card ? '改卡片' : '写卡片'}
@@ -493,10 +496,7 @@ function CardEditor({
           .then((ok) => ok && setOpen(false));
       }}
     >
-      <Label>
-        卡片
-        <Textarea value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} />
-      </Label>
+      <MarkdownField label="卡片" value={text} maxLength={1000} onChange={setText} />
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={!text.trim() || write.busy}>
           保存卡片
@@ -595,7 +595,8 @@ function WallCard({
   );
   return (
     <blockquote ref={ref} className={cardClass}>
-      {card.text} <UnreadLabel unread={card.unread} />
+      <MarkdownText text={card.text} />
+      <UnreadLabel unread={card.unread} />
     </blockquote>
   );
 }

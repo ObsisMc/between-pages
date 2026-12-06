@@ -173,6 +173,33 @@ describe('AnniversariesPage', () => {
     expect(screen.getByRole('dialog')).toBeDefined();
   });
 
+  it('[adr:markdown-formatting#2] writes a note over several lines as Markdown and shows it formatted', async () => {
+    const bodies: { note: string | null }[] = [];
+    stubApi({
+      [LIST]: () =>
+        Response.json(view({ anniversaries: [anniversary({ note: '**车站**\n- 下雪' })] })),
+      [`POST /api/anniversaries?timezone=${ZONE}`]: (init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return Response.json({ anniversary: anniversary({ kind: 'birthday' }) });
+      },
+      'GET /api/space/unread': () =>
+        Response.json({ features: { wishes: 0, anniversaries: 0, sharedPages: 0 } }),
+    });
+    renderAt('/anniversaries', routes);
+    await screen.findByRole('button', { name: '记下一天' });
+    expect(document.querySelector('.md-strong')?.textContent).toBe('车站');
+    expect(document.querySelector('.md-bullet')?.textContent).toContain('下雪');
+
+    fireEvent.click(screen.getByRole('button', { name: '记下一天' }));
+    fireEvent.change(screen.getByLabelText('日期'), { target: { value: '2001-02-28' } });
+    fireEvent.paste(screen.getByRole('textbox', { name: '备注' }), {
+      clipboardData: { getData: () => '  *蛋糕*\n要草莓的  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '记下' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]!.note).toBe('*蛋糕*\n要草莓的');
+  });
+
   it('[adr:digital-paper-interface#2] keeps what was typed when the dialog is closed unsent', async () => {
     stubApi({ [LIST]: () => Response.json(view({ anniversaries: [] })) });
     renderAt('/anniversaries', routes);

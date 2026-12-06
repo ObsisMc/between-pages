@@ -29,20 +29,15 @@ import * as Y from 'yjs';
 import { hasControlCharacter, pasteFits, plainText } from './input.ts';
 import { changesOf, intentOf, type Change, type EditIntent } from './intent.ts';
 import { createMarginBars } from './margin-bars.ts';
-import {
-  continueList,
-  indentItems,
-  setBlock,
-  toggleInline,
-  toggleLink,
-  toggleTask,
-  unmarkLine,
-  type BlockFormat,
-  type CommandContext,
-  type CommandResult,
-  type InlineFormat,
-} from './commands.ts';
+import { continueList, toggleTask, unmarkLine } from './commands.ts';
 import { formatsPlugin, measureLead } from './formats.ts';
+import {
+  commandOf,
+  commandTransaction,
+  formatKeys,
+  type Command,
+  type FormatAction,
+} from './keys.ts';
 import { erase, ownsRange, spansOf, type Span } from './protection.ts';
 import {
   docOf,
@@ -80,9 +75,7 @@ export type Refusal =
   /** The task is the other person's: only its writer checks it (markdown-formatting D7). */
   | 'FOREIGN_TASK';
 
-/** A toolbar button's or shortcut's format command (markdown-formatting D6). */
-export type FormatAction =
-  { inline: InlineFormat } | { block: BlockFormat } | { link: true } | { task: true };
+export type { FormatAction };
 
 export type EditorBindingOptions = {
   /** The session user; characters bound to anyone else are the other person's. */
@@ -675,7 +668,7 @@ export function createEditorBinding(
           // in a list item also starts the next one (markdown-formatting D6).
           Enter: newLine,
           'Shift-Enter': () => insert('\n'),
-          ...formatKeys(),
+          ...formatKeys(runFormat),
           'Mod-z': () => history('undo'),
           'Mod-Shift-z': () => history('redo'),
           'Mod-y': () => history('redo'),
@@ -1148,60 +1141,19 @@ export function createEditorBinding(
    * Runs a format command on the shown text and selection: its edits go out as one
    * transaction, checked like any other; a refusal changes nothing and says why.
    */
-  function runFormat(command: (context: CommandContext) => CommandResult): boolean {
+  function runFormat(command: Command): boolean {
     if (composition || view.composing || !writable() || selectionLeaves()) return false;
-    const { state } = view;
-    const shown = textOfDoc(state.doc);
     let spans: Span[] | undefined;
-    const done = command({
-      text: shown,
-      formats: formatsOf(shown),
-      from: indexOf(state.doc, state.selection.from),
-      to: indexOf(state.doc, state.selection.to),
-      owns: (from, to) => ownsRange((spans ??= spansOf(doc, authors(), userId)), from, to),
-    });
+    const done = commandTransaction(
+      view.state,
+      formatsOf,
+      (from, to) => ownsRange((spans ??= spansOf(doc, authors(), userId)), from, to),
+      command,
+    );
     if (!done) return false;
-    if ('refusal' in done) {
-      onRefuse(done.refusal);
-      return true;
-    }
-    if (!done.edits.length) return true;
-    const tr = state.tr;
-    for (const { from, to, insert: content } of [...done.edits].reverse())
-      replaceText(tr, from, to, content);
-    const { from, to } = done.selection;
-    tr.setSelection(TextSelection.create(tr.doc, posOf(tr.doc, from), posOf(tr.doc, to)));
-    view.dispatch(tr.scrollIntoView());
+    if ('refusal' in done) onRefuse(done.refusal);
+    else if (done.steps.length) view.dispatch(done);
     return true;
-  }
-
-  function format(action: FormatAction): boolean {
-    if ('inline' in action) return runFormat((context) => toggleInline(context, action.inline));
-    if ('block' in action) return runFormat((context) => setBlock(context, action.block));
-    if ('link' in action) return runFormat(toggleLink);
-    return runFormat((context) => toggleTask(context));
-  }
-
-  /** The shortcuts of markdown-formatting D6 (Mod is ⌘ on Apple devices, Ctrl elsewhere). */
-  function formatKeys(): Record<string, () => boolean> {
-    return {
-      'Mod-b': () => format({ inline: 'strong' }),
-      'Mod-i': () => format({ inline: 'emphasis' }),
-      'Mod-Shift-x': () => format({ inline: 'strikethrough' }),
-      'Mod-e': () => format({ inline: 'code' }),
-      'Mod-k': () => format({ link: true }),
-      'Mod-Alt-1': () => format({ block: { kind: 'heading', level: 1 } }),
-      'Mod-Alt-2': () => format({ block: { kind: 'heading', level: 2 } }),
-      'Mod-Alt-3': () => format({ block: { kind: 'heading', level: 3 } }),
-      'Mod-Alt-0': () => format({ block: { kind: 'paragraph' } }),
-      'Mod-Shift-7': () => format({ block: { kind: 'ordered' } }),
-      'Mod-Shift-8': () => format({ block: { kind: 'bullet' } }),
-      'Mod-Shift-9': () => format({ block: { kind: 'task' } }),
-      'Mod-Shift-.': () => format({ block: { kind: 'quote' } }),
-      'Mod-Enter': () => format({ task: true }),
-      Tab: () => runFormat((context) => indentItems(context, 1)),
-      'Shift-Tab': () => runFormat((context) => indentItems(context, -1)),
-    };
   }
 
   function paste(raw: string) {
@@ -1363,7 +1315,7 @@ export function createEditorBinding(
       hovered = character;
       refocus();
     },
-    format,
+    format: (action) => runFormat(commandOf(action)),
     destroy() {
       document.removeEventListener('pointerdown', pressOutside, true);
       document.removeEventListener('selectionchange', selectionChanged);

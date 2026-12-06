@@ -10,6 +10,7 @@ export {
   type Shown,
   type ShownLine,
 } from './lines.tsx';
+export { MarkdownText } from './MarkdownText.tsx';
 export { roundClass, useRoundFocus } from './round-focus.ts';
 export { RoundStepLabel } from './RoundStepLabel.tsx';
 export {
