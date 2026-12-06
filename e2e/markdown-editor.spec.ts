@@ -302,6 +302,9 @@ test('[adr:markdown-formatting#11] FMT-12 on a phone the emoji panel takes the k
   const bar = (await toolbar.boundingBox())!;
   const below = (await panel.boundingBox())!;
   expect(bar.y + bar.height).toBeLessThanOrEqual(below.y + 1);
+  // The text being written is not under the panel or the bar.
+  const line = (await editor(page).locator('.editor-line').last().boundingBox())!;
+  expect(line.y + line.height).toBeLessThanOrEqual(bar.y);
   await panel.getByRole('gridcell').first().tap();
   await panel.getByRole('gridcell').first().tap();
   await expect.poll(async () => [...(await raw(page))].length).toBe(3);

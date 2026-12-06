@@ -51,6 +51,23 @@ export function useEmojiEntry(
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
   }, [panel]);
+  // The panel and the bar cover the bottom of the page where the keyboard was, which the
+  // page does not make room for: room below the text, and the caret scrolled above them,
+  // so the emojis picked are seen going in.
+  useEffect(() => {
+    if (panel === null) return;
+    const bar = document.querySelector('.format-toolbar')?.getBoundingClientRect().height ?? 0;
+    const covered = panel + bar;
+    const body = document.body.style;
+    const before = body.paddingBottom;
+    body.paddingBottom = `${covered}px`;
+    const caret = at();
+    const room = window.innerHeight - covered;
+    if (caret && caret.bottom > room) window.scrollBy(0, caret.bottom - room + 16);
+    return () => {
+      body.paddingBottom = before;
+    };
+  }, [panel, at]);
   return {
     open: () => setPopover(true),
     closePanel: () => setPanel(null),
