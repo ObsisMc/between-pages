@@ -52,6 +52,20 @@ const texts = (shown: ReturnType<typeof show>) =>
   shown.diaries.map((d) => [d.date, d.whose, ...d.passages.map(plain)]);
 
 describe('passages', () => {
+  it('[adr:markdown-formatting#7] FMT-13 shows the words without their effective Markdown markers, new text and context alike', () => {
+    const shown = show(
+      diary('2026-11-24', [
+        { text: '# 周末*要*', who: 'me' },
+        { text: '**买花**\n- [ ] 订票\n', who: 'them', state: 'new' },
+        { text: '2**3 不是粗体', who: 'them', state: 'new' },
+      ]),
+    );
+    expect(texts(shown)).toEqual([['2026-11-24', null, '〔周末要〕买花\n订票\n2**3 不是粗体']]);
+    // Only shown characters are recorded for the check before a retry.
+    const kept = shown.ranges[0]!.ranges.reduce((n, r) => n + r.to - r.from, 0);
+    expect(kept).toBe('周末要买花\n订票\n2**3 不是粗体'.length);
+  });
+
   it('[adr:email-preview-passages#2] lists every passage, newest diary first and in document order', () => {
     const shown = show(
       diary('2026-11-23', [{ text: '看海', who: 'them', state: 'new' }]),

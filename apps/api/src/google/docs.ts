@@ -12,9 +12,26 @@ export const DOC_TYPE = 'application/vnd.google-apps.document';
 /** A Doc's body as the copy writes it: plain text, heading ranges and author colors. */
 export type DocBody = {
   text: string;
-  /** Offsets into `text`, end exclusive. */
-  headings: { start: number; end: number; level: 1 | 2 | 3 }[];
+  /** Offsets into `text`, end exclusive. 4–6 are Markdown headings (markdown-formatting D10). */
+  headings: { start: number; end: number; level: 1 | 2 | 3 | 4 | 5 | 6 }[];
   colors: { start: number; end: number; rgb: readonly [number, number, number] }[];
+  /** Markdown's inline formats (D10); `code` is a monospace face on light grey. */
+  styles?: {
+    start: number;
+    end: number;
+    bold?: true;
+    italic?: true;
+    strikethrough?: true;
+    code?: true;
+    link?: string;
+  }[];
+  /** Paragraphs set in from the left: quotes, tasks, a list item's later lines. */
+  indents?: { start: number; end: number; points: number }[];
+  /**
+   * Docs lists. Each paragraph's leading tabs give its nesting, and Docs removes them, so
+   * the lists are made last, from the end of the text back.
+   */
+  lists?: { start: number; end: number; ordered: boolean }[];
 };
 
 const ApiError = z.object({
@@ -214,6 +231,8 @@ export async function docText(
 const rgbColor = ([red, green, blue]: readonly [number, number, number]) => ({
   color: { rgbColor: { red, green, blue } },
 });
+const points = (magnitude: number) => ({ magnitude, unit: 'PT' });
+const CODE_BACK = rgbColor([0.94, 0.94, 0.94]);
 
 /**
  * Replaces the whole body in one batchUpdate that Google applies only while the Doc is
@@ -242,6 +261,21 @@ export async function replaceBody(
       },
     },
     { updateTextStyle: { range: all, textStyle: {}, fields: 'foregroundColor' } },
+    {
+      updateTextStyle: {
+        range: all,
+        textStyle: {},
+        fields: 'bold,italic,strikethrough,link,weightedFontFamily,backgroundColor',
+      },
+    },
+    {
+      updateParagraphStyle: {
+        range: all,
+        paragraphStyle: { indentStart: points(0), indentFirstLine: points(0) },
+        fields: 'indentStart,indentFirstLine',
+      },
+    },
+    { deleteParagraphBullets: { range: all } },
     ...body.headings.map((h) => ({
       updateParagraphStyle: {
         range: range(h.start, h.end),
@@ -254,6 +288,35 @@ export async function replaceBody(
         range: range(c.start, c.end),
         textStyle: { foregroundColor: rgbColor(c.rgb) },
         fields: 'foregroundColor',
+      },
+    })),
+    ...(body.indents ?? []).map((i) => ({
+      updateParagraphStyle: {
+        range: range(i.start, i.end),
+        paragraphStyle: { indentStart: points(i.points), indentFirstLine: points(i.points) },
+        fields: 'indentStart,indentFirstLine',
+      },
+    })),
+    ...(body.styles ?? []).map(({ start, end, link, code, ...style }) => {
+      const textStyle = {
+        ...style,
+        ...(link ? { link: { url: link } } : {}),
+        ...(code
+          ? { weightedFontFamily: { fontFamily: 'Roboto Mono' }, backgroundColor: CODE_BACK }
+          : {}),
+      };
+      return {
+        updateTextStyle: {
+          range: range(start, end),
+          textStyle,
+          fields: Object.keys(textStyle).join(','),
+        },
+      };
+    }),
+    ...(body.lists ?? []).toReversed().map((l) => ({
+      createParagraphBullets: {
+        range: range(l.start, l.end),
+        bulletPreset: l.ordered ? 'NUMBERED_DECIMAL_ALPHA_ROMAN' : 'BULLET_DISC_CIRCLE_SQUARE',
       },
     })),
   ];
