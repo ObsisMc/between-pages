@@ -266,7 +266,7 @@ export function DaysWorkspace() {
         </Collapsible>
         {date ? (
           // The day scrolls with the window, under the sticky site header.
-          <div className="px-4 py-5 [--round-step-top:calc(var(--site-header)+0.5rem)]">
+          <div className="px-4 py-5 [--diary-info-top:var(--site-header)] [--round-step-top:calc(var(--site-header)+0.5rem)]">
             <DayEditor date={date} focus={focus} onOwnText={reportOwnText} marks={marks} />
           </div>
         ) : (

@@ -8,6 +8,7 @@ import {
   type EditIntent,
   type EditorBinding,
   type EditorOperation,
+  type FormatAction,
   type Refusal,
   type RoundKeys,
 } from '../editor-binding/index.ts';
@@ -140,6 +141,8 @@ export type DiarySession = {
   dragRound(round: number | null): void;
   /** An IME composition is in progress in the editor: a click then shows nothing (D5). */
   composing(): boolean;
+  /** A toolbar button's format command on the editor's selection (markdown-formatting D6). */
+  format(action: FormatAction): void;
   /**
    * Brings an unread passage to about a third from the top of the window and highlights it
    * briefly (D4): the first one, or the next one after the window, else (with `wrap`) the
@@ -950,6 +953,7 @@ export function createDiarySession({
     holdRound: (round) => editor?.holdRound(round),
     dragRound: (round) => editor?.dragRound(round),
     composing: () => editor?.view.composing ?? false,
+    format: (action) => void editor?.format(action),
     async deleteDrafts(draftIds) {
       for (const draftId of draftIds) await journal?.deleteDraft(draftId);
       await refreshDrafts();

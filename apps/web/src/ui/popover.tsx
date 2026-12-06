@@ -6,6 +6,8 @@ import { cn } from './cn.ts';
 // behaviour; only the look is ours.
 export const Popover = Primitive.Root;
 export const PopoverTrigger = Primitive.Trigger;
+/** What the content sits beside, for a popover opened by hand rather than by a trigger. */
+export const PopoverAnchor = Primitive.Anchor;
 
 export function PopoverContent({
   className,

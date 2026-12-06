@@ -1,10 +1,10 @@
 import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { History } from 'lucide-react';
 import { ROUND_HOLD_MS } from '@between-pages/collab';
 import type { ResponseOf } from '@between-pages/contracts';
 import type { ReadMarks } from '../read-tracker/index.ts';
 import { RoundHint } from '../day-feed/index.ts';
 import { HistoryPanel, HistoryPreview, type HistoryPointView } from '../history/index.ts';
+import { FormatToolbar, useCoarsePointer } from '../markdown-field/index.ts';
 import { Button, cn } from '../ui/index.ts';
 import { DraftList } from './DraftList.tsx';
 import { useRoundSteps } from './round-steps.ts';
@@ -16,6 +16,7 @@ import {
   type PageClosed,
   type PageSource,
 } from './session.ts';
+import { InfoRow, type GoogleCopy } from './InfoRow.tsx';
 import { failureText, refusalText, statusLine } from './status.ts';
 import './diary-block.css';
 
@@ -29,8 +30,6 @@ export type BlockReport = { state: DiaryState; hasText: boolean; previewing: boo
 /** One open history preview, and where the current text stood when it opened. */
 type Preview = { point: HistoryPointView; remoteChanges: number; scrollY: number };
 
-const writtenText = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-
 /**
  * One diary session and everything that belongs to it alone (kernel D5, D6, D10; EDIT-13):
  * the editor in each author's color, the save status, its own history, the frozen and
@@ -40,14 +39,6 @@ const writtenText = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', ti
  * invariant 9). `title` heads it; `onSession` hands the session to
  * the page for the filter, unread jumps and the reading position.
  */
-/** This diary in the caller's own Google Drive (server-backup-and-google-docs D9). */
-export type GoogleCopy = {
-  connected: boolean;
-  backedUpAt: string | null;
-  docUrl: string | null;
-  problem: ResponseOf<'day'>['google']['problem'];
-};
-
 /** One side of the day's Doc in the caller's Drive. */
 export const copyOf = (
   google: ResponseOf<'day'>['google'],
@@ -59,55 +50,12 @@ export const copyOf = (
   problem: google.problem,
 });
 
-/** Why newer text is not in the Doc yet; every failure says so here (D9, Ray 2026-10-29). */
-const PROBLEM_TEXT: Record<NonNullable<GoogleCopy['problem']>, string> = {
-  reconnect: 'Google 备份已暂停：需要到备份页重新连接',
-  storage_full: 'Google 空间已满，备份暂停',
-  unreachable: '暂时连不上 Google，正在自动重试',
-  failed: '备份到 Google 失败，正在自动重试',
-};
-
-function GoogleCopyLine({ copy }: { copy: GoogleCopy }) {
-  if (!copy.connected) return <p className="text-sm text-ink-soft">未开启 Google 备份</p>;
-  const backedUp = copy.backedUpAt && (
-    <>
-      已备份到 Google {writtenText.format(new Date(copy.backedUpAt))}
-      {copy.docUrl && (
-        <>
-          {' · '}
-          <a
-            href={copy.docUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="underline underline-offset-4 hover:text-ink"
-          >
-            在 Google Docs 打开
-          </a>
-        </>
-      )}
-    </>
-  );
-  if (copy.problem)
-    return (
-      <p className="text-sm text-warm" role="status">
-        {PROBLEM_TEXT[copy.problem]}
-        {backedUp && <> · {backedUp}</>}
-      </p>
-    );
-  return <p className="text-sm text-ink-soft">{backedUp || '等待备份到 Google'}</p>;
-}
-
 const CLOSED_TEXT: Record<PageClosed, string> = {
   SPACE_READ_ONLY: '已解绑，记录只读',
   NOT_FOUND: '这一页已被删除',
 };
 
 const noticeClass = 'mt-3 rounded-xl bg-notice px-4 py-3 text-sm text-ink';
-const TONE: Record<'calm' | 'busy' | 'warn', string> = {
-  calm: 'font-medium text-done',
-  busy: 'text-ink-soft',
-  warn: 'text-warm',
-};
 
 export function DiaryBlock({
   userId,
@@ -168,6 +116,12 @@ export function DiaryBlock({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const scrollBox = useContext(ScrollBox);
+  const coarse = useCoarsePointer();
+  /** Whether the text has the focus, for the phone's format bar. */
+  const [editing, setEditing] = useState(false);
+  /** When the server last confirmed all saved, as seen here (D12). */
+  const [syncedAt, setSyncedAt] = useState<Date | null>(null);
+  const lastState = useRef<DiaryState | null>(null);
   const steps = useRoundSteps(place, session);
 
   useEffect(() => {
@@ -183,7 +137,15 @@ export function DiaryBlock({
         return slot ? `author-slot-${slot}` : null;
       },
       nameOf: (user) => peopleRef.current.get(user)?.name ?? '',
-      onChange: setState,
+      onChange: (next) => {
+        // Saved anew, or the other person's change arrived while all is saved.
+        const before = lastState.current;
+        lastState.current = next;
+        const saved = (s: DiaryState | null) => !!s && statusLine(s).icon === 'saved';
+        if (saved(next) && (!saved(before) || before!.remoteChanges !== next.remoteChanges))
+          setSyncedAt(new Date());
+        setState(next);
+      },
       scroller: scrollBox?.current ?? undefined,
       marks,
       // A page that holds the position itself says so when the diary opens.
@@ -278,33 +240,41 @@ export function DiaryBlock({
 
   const status = state ? statusLine(state) : null;
   const open = state?.phase === 'open';
+  // The diary that can be written now: emoji and the phone's format bar belong to it alone
+  // (markdown-formatting D11, D12).
+  const writable =
+    open &&
+    !state.closed &&
+    state.share !== 'frozen' &&
+    state.save !== 'readonly' &&
+    !state.ownOnly;
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-        {title}
-        {open && status && !state.closed && (
-          // `save-status` and its tone name the line for its check mark (diary-block.css).
-          <p className={cn('save-status text-sm', status.tone, TONE[status.tone])} role="status">
-            {status.text}
-          </p>
-        )}
-        {open && googleCopy && <GoogleCopyLine copy={googleCopy} />}
-        {open && !page && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-expanded={historyOpen}
-            onClick={() => {
-              if (historyOpen) closePreview();
-              setHistoryOpen(!historyOpen);
-            }}
-          >
-            <History aria-hidden="true" />
-            {historyOpen ? '收起历史' : '历史'}
-          </Button>
-        )}
-      </div>
+      <InfoRow
+        title={title}
+        status={open && status && !state.closed ? status : null}
+        syncedAt={syncedAt}
+        googleCopy={open ? googleCopy : undefined}
+        history={
+          open && !page
+            ? {
+                open: historyOpen,
+                toggle: () => {
+                  if (historyOpen) closePreview();
+                  setHistoryOpen(!historyOpen);
+                },
+              }
+            : undefined
+        }
+        // The picker comes with markdown-formatting 落地顺序 7.
+        emoji={writable && !coarse ? { open: () => undefined, disabled: true } : undefined}
+      />
+      {writable && editing && coarse && preview === null && (
+        <FormatToolbar
+          onFormat={(action) => session.current?.format(action)}
+          emoji={{ open: false, toggle: () => undefined, disabled: true }}
+        />
+      )}
       {state?.closed && (
         <p className={noticeClass} role="status">
           {CLOSED_TEXT[state.closed]}
@@ -382,6 +352,8 @@ export function DiaryBlock({
           steps.left();
         }}
         onClick={lookAtClicked}
+        onFocus={() => setEditing(true)}
+        onBlur={() => setEditing(false)}
       />
       {open && preview === null && <RoundHint rounds={state.rounds} />}
       {state && (
