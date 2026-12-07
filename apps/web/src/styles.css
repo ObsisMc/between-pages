@@ -212,6 +212,14 @@
     position: relative;
   }
 
+  /* ProseMirror ends a line whose last node is a widget, such as a round number, with an
+     <img> separator before its <br>. Tailwind's base makes every img a block, which would
+     add an empty row under that line; prosemirror-view's own stylesheet, not loaded here,
+     keeps it inline. */
+  img.ProseMirror-separator {
+    display: inline;
+  }
+
   /* After full-width punctuation, whose right half is empty (`tucksRoundNumber`). */
   .round-mark-tucked {
     transform: translate(-0.55em, -0.15em);
