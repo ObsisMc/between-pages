@@ -264,6 +264,14 @@ test('[adr:markdown-formatting#11] FMT-12 emojis come from the picker, ⌘⇧E a
   await expect(picker).toBeVisible();
   // What was picked last comes first.
   await expect(picker.getByRole('group', { name: '最近' }).getByRole('button')).toHaveText(['🌇']);
+  // A category tab scrolls its group into view and is marked; "颜文字" shows the kaomoji.
+  const food = picker.getByRole('button', { name: '食物与饮料' });
+  await food.click();
+  await expect(food).toHaveAttribute('aria-pressed', 'true');
+  await expect(picker.getByRole('gridcell', { name: '葡萄', exact: true })).toBeInViewport();
+  await picker.getByRole('button', { name: '颜文字' }).click();
+  await picker.getByRole('button', { name: '(≧▽≦)' }).click();
+  await expect.poll(() => raw(page)).toBe('今天🌇(≧▽≦)');
   await page.keyboard.press('Escape');
 
   // A Chinese colon and a name: the candidates, Enter puts the first in place of the query.
@@ -273,7 +281,7 @@ test('[adr:markdown-formatting#11] FMT-12 emojis come from the picker, ⌘⇧E a
   await expect(candidates.getByRole('option').first()).toContainText('🌅');
   await page.keyboard.press('Enter');
   await expect(candidates).toHaveCount(0);
-  await expect.poll(() => raw(page)).toBe('今天🌇🌅');
+  await expect.poll(() => raw(page)).toBe('今天🌇(≧▽≦)🌅');
   // A colon then a space is only a colon.
   await page.keyboard.type(':sun ');
   await expect(candidates).toHaveCount(0);
