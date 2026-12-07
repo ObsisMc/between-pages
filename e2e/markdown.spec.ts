@@ -195,7 +195,7 @@ const lineGeometry = (line: Locator) =>
     return { text: start?.left ?? null, wrapped: null };
   });
 
-test('[adr:markdown-formatting#6] FMT-06 the editor hangs list markers before wrapped text, shown or hidden', async ({
+test('[adr:markdown-formatting#6] FMT-06 the editor hangs list markers before wrapped text', async ({
   page,
   browserName,
 }) => {
@@ -233,12 +233,13 @@ test('[adr:markdown-formatting#6] FMT-06 the editor hangs list markers before wr
     expect(nested.text!).toBeGreaterThan(outer.text!);
   };
   // The caret on the last line: the lists above are drawn as read, markers hidden.
-  await expect(editor(page).locator('.md-marker')).toHaveCount(2);
+  await expect(editor(page).locator('[data-md-marker]')).toHaveCount(2);
   await check();
-  // Everything selected: every marker shows, lighter, the leading ones hanging.
+  // Everything selected: only the bold's markers show; the leading ones stay hidden and
+  // the lines drawn the same (block-markers-always-hidden D1).
   await page.keyboard.press('ControlOrMeta+a');
-  await expect(editor(page).locator('.md-marker')).toHaveCount(0);
-  await expect(editor(page).locator('.md-mark').first()).toHaveText('- ');
+  await expect(editor(page).locator('.md-mark')).toHaveText(['**', '**']);
+  await expect(editor(page).locator('[data-md-marker]')).toHaveCount(2);
   await check();
   // The quote bar runs down both quote lines without a gap.
   const bars = await lines.evaluateAll((elements) =>

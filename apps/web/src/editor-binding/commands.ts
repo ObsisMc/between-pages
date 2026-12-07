@@ -285,8 +285,9 @@ export function continueList(context: CommandContext): CommandResult {
 }
 
 /**
- * Backspace right after a list item's or a quote's leading markers: takes the list marker,
- * else one quote marker, away instead of joining the line to the one above.
+ * Backspace right after a list item's, a heading's or a quote's leading markers: takes the
+ * list marker with its indentation, the heading's `#`s, else one quote marker, away instead
+ * of joining the line to the one above.
  */
 export function unmarkLine(context: CommandContext): CommandResult {
   const { text, from, to } = context;
@@ -295,7 +296,10 @@ export function unmarkLine(context: CommandContext): CommandResult {
   if (!line?.block) return null;
   const lead = leadOf(text, line);
   if (from !== lead.end || from === line.from) return null;
-  if (isItem(line)) return result(context, [{ from: lead.indent, to: lead.end, insert: '' }]);
+  // The whole list lead goes, indentation included (block-markers-always-hidden D4).
+  if (isItem(line)) return result(context, [{ from: lead.quote, to: lead.end, insert: '' }]);
+  if (line.block.kind === 'heading')
+    return result(context, [{ from: lead.indent, to: lead.end, insert: '' }]);
   if (line.block.quote && lead.quote === lead.end) {
     const gt = text.lastIndexOf('>', lead.quote - 1);
     return result(context, [{ from: gt, to: lead.quote, insert: '' }]);

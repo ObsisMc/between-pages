@@ -464,10 +464,73 @@
     text-indent: calc(-1 * var(--md-hang));
   }
 
-  /* Hidden markers are still characters of the text: the caret only ever reaches one once it
-     touches its format, which shows it. */
+  /* Hidden markers are still characters of the text: the caret only reaches an inline one
+     once it touches its format, which shows it, and never rests on a hidden leading one
+     (block-markers-always-hidden D3). */
   .md-hidden {
     display: none;
+  }
+
+  /* While writing, a block's bullet, number, box and rule are drawn by its line's own style,
+     never by a node in the line (block-markers-always-hidden D2), hanging in the indent like
+     the reading views' `.md-marker`. */
+  .ProseMirror .md-line[data-md-marker]::before,
+  .ProseMirror .md-line[data-md-task]::before {
+    box-sizing: border-box;
+    display: inline-block;
+    width: var(--md-indent);
+    margin-left: calc(-1 * var(--md-indent));
+    color: var(--ink-soft);
+    font-weight: 400;
+    font-style: normal;
+    text-align: center;
+    text-indent: 0;
+  }
+
+  .ProseMirror .md-line[data-md-marker]::before {
+    content: attr(data-md-marker);
+  }
+
+  .ProseMirror .md-ordered[data-md-marker]::before {
+    padding-right: 0.4em;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  /* The box, the reading views' checkbox size, centered in the indent; checked, filled with
+     a white tick. A press on it asks for the text to change (D7). */
+  .ProseMirror .md-line[data-md-task]::before {
+    --md-box: 0.95em;
+    content: '';
+    box-sizing: border-box;
+    width: var(--md-box);
+    height: var(--md-box);
+    margin-left: calc(-0.5 * (var(--md-indent) + var(--md-box)));
+    margin-right: calc(0.5 * (var(--md-indent) - var(--md-box)));
+    vertical-align: -0.1em;
+    border: 1.5px solid color-mix(in srgb, var(--ink-soft) 80%, transparent);
+    border-radius: 0.2em;
+    cursor: pointer;
+  }
+
+  .ProseMirror .md-line[data-md-task='checked']::before {
+    border-color: var(--accent);
+    background: var(--accent)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 85% no-repeat;
+  }
+
+  .ProseMirror .md-line[data-md-rule]::before {
+    content: '';
+    display: inline-block;
+    width: 100%;
+    vertical-align: middle;
+    border-top: 1px solid color-mix(in srgb, var(--ink-soft) 50%, transparent);
+  }
+
+  /* A line of hidden markers only keeps a line's height. */
+  .ProseMirror .md-line[data-md-empty]::after {
+    content: '\200b';
   }
 
   /* 「打开」 under the link the caret is in, for a finger (D5). */

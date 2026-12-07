@@ -120,8 +120,11 @@ describe('format commands (markdown-formatting D6, D7)', () => {
     expect(run('一|', continueList)).toBeNull();
   });
 
-  it('takes a list or quote marker away on Backspace right after it', () => {
-    expect(run('  - |一', unmarkLine)).toBe('  |一');
+  it('[adr:block-markers-always-hidden#5] takes a list, heading or quote marker away on Backspace right after it', () => {
+    expect(run('  - |一', unmarkLine)).toBe('|一');
+    expect(run('> - |一', unmarkLine)).toBe('> |一');
+    expect(run('## |标题', unmarkLine)).toBe('|标题');
+    expect(run('## 标|题', unmarkLine)).toBeNull();
     expect(run('- [ ] |一', unmarkLine)).toBe('|一');
     expect(run('> > |一', unmarkLine)).toBe('> |一');
     expect(run('- 一|', unmarkLine)).toBeNull();

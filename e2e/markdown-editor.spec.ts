@@ -54,12 +54,7 @@ const pasteInto = (page: Page, text: string) =>
 const raw = (page: Page) =>
   editor(page).evaluate((element) =>
     [...element.querySelectorAll(':scope > .editor-line')]
-      .map((line) =>
-        [...line.childNodes]
-          .filter((node) => !(node instanceof Element && node.matches('.md-marker, .md-hr')))
-          .map((node) => node.textContent)
-          .join(''),
-      )
+      .map((line) => [...line.childNodes].map((node) => node.textContent).join(''))
       .join('\n'),
   );
 
@@ -75,7 +70,7 @@ const caretHidden = (page: Page) =>
     return !!element?.closest('.md-hidden');
   });
 
-test('[adr:markdown-formatting#5] [adr:markdown-formatting#14] FMT-07 the markers at the caret show and the rest hide', async ({
+test('[adr:markdown-formatting#5] [adr:block-markers-always-hidden#1] [adr:block-markers-always-hidden#3] [adr:block-markers-always-hidden#4] FMT-07 inline markers show at the caret, leading ones never', async ({
   browser,
   browserName,
 }) => {
@@ -85,31 +80,71 @@ test('[adr:markdown-formatting#5] [adr:markdown-formatting#14] FMT-07 the marker
   await pasteInto(page, '今天**很想你**呀\n- 一项\n- [ ] 买花');
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
 
-  // The caret on the task line shows its markers and no box; the lines above are as read.
-  await expect.poll(() => shown(page)).toBe('今天很想你呀\n•一项\n- [ ] 买花');
-  await expect(editor(page).locator('.md-box')).toHaveCount(0);
+  // The caret on the task line: its markers stay hidden and its box drawn.
+  await expect.poll(() => shown(page)).toBe('今天很想你呀\n一项\n买花');
+  const task = editor(page).locator('[data-md-task]');
+  await expect(task).toHaveCount(1);
 
-  // From the first line's start rightwards: the bold's markers show once the caret
-  // touches them, and the caret never stands inside a hidden one.
+  // From the first line's start rightwards and down: the bold's markers show once the
+  // caret touches them, and the caret never stands inside a hidden one.
   await page.keyboard.press('ControlOrMeta+Home');
-  await expect.poll(() => shown(page)).toBe('今天很想你呀\n•一项\n买花');
-  await expect(editor(page).locator('.md-box')).toHaveCount(1);
-  for (let step = 0; step < 12; step++) {
+  await expect.poll(() => shown(page)).toBe('今天很想你呀\n一项\n买花');
+  for (let step = 0; step < 14; step++) {
     await page.keyboard.press('ArrowRight');
-    expect(await caretHidden(page)).toBe(false);
+    // The browser places it first; the editor moves it off at the next selection change.
+    await expect.poll(() => caretHidden(page)).toBe(false);
     if (step === 1) await expect.poll(() => shown(page)).toMatch(/^今天\*\*很想你\*\*呀\n/);
   }
-  // Leaving the editor hides every marker.
-  await page.locator('body').click({ position: { x: 5, y: 5 } });
-  await expect.poll(() => shown(page)).toMatch(/^今天很想你呀\n•一项\n/);
+  // Typed at the start of the task's text, the words go after its markers.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  await page.keyboard.type('去');
+  await expect.poll(() => raw(page)).toBe('今天**很想你**呀\n- 一项\n- [ ] 去买花');
 
-  // The own task's box checks it: the text changes, and the box with it.
-  await editor(page).locator('.md-box').click();
-  await expect(editor(page).locator('.md-box')).toBeChecked();
+  // A press on the drawn box checks the own task without moving the caret.
+  const caret = await page.evaluate(() => getSelection()!.anchorOffset);
+  await task.click({ position: { x: 8, y: 10 } });
+  await expect(task).toHaveAttribute('data-md-task', 'checked');
+  await expect.poll(() => raw(page)).toBe('今天**很想你**呀\n- 一项\n- [x] 去买花');
+  expect(await page.evaluate(() => getSelection()!.anchorOffset)).toBe(caret);
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
-  await editor(page).focus();
-  await page.keyboard.press('ControlOrMeta+End');
-  await expect.poll(() => shown(page)).toMatch(/- \[x\] 买花$/);
+});
+
+test('[adr:block-markers-always-hidden#3] [adr:block-markers-always-hidden#1] an IME composes visibly after hidden leading markers and in an empty item', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'only Chromium takes IME events from the test');
+  test.setTimeout(90_000);
+  const page = await writeToday(browser, `mdime-${browserName}-${run}`);
+  const ime = await page.context().newCDPSession(page);
+  const compose = async (pinyin: string, text: string) => {
+    await ime.send('Input.imeSetComposition', {
+      text: pinyin,
+      selectionStart: pinyin.length,
+      selectionEnd: pinyin.length,
+    });
+    // While composing, the pinyin is on screen, not inside hidden markers.
+    expect(await caretHidden(page)).toBe(false);
+    await expect.poll(() => shown(page)).toContain(pinyin);
+    await ime.send('Input.insertText', { text });
+  };
+  await editor(page).click();
+  await pasteInto(page, '- [ ] 买花');
+  await page.keyboard.press('Home');
+  await compose('qu', '去');
+  await expect.poll(() => raw(page)).toBe('- [ ] 去买花');
+
+  // Enter gives an empty task, its markers shown while the caret is on it.
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => raw(page)).toBe('- [ ] 去买花\n- [ ] ');
+  await expect(editor(page).locator('.md-lead')).toHaveText(['- [ ] ']);
+  await compose('kanhai', '看海');
+  await expect.poll(() => raw(page)).toBe('- [ ] 去买花\n- [ ] 看海');
+  await expect(editor(page).locator('.md-lead')).toHaveCount(0);
+  await expect(editor(page).locator('[data-md-task]')).toHaveCount(2);
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
 });
 
 test('[adr:markdown-formatting#4] FMT-08 shortcuts toggle formats on the selection', async ({
@@ -127,16 +162,28 @@ test('[adr:markdown-formatting#4] FMT-08 shortcuts toggle formats on the selecti
   await expect.poll(() => shown(page)).toBe('很想你');
   await page.keyboard.press('End');
   await page.keyboard.press('ControlOrMeta+Shift+8');
-  await expect.poll(() => shown(page)).toBe('- 很想你');
+  await expect.poll(() => raw(page)).toBe('- 很想你');
+  await expect.poll(() => shown(page)).toBe('很想你');
   await page.keyboard.press('Enter');
   await page.keyboard.type('还有');
-  await expect.poll(() => shown(page)).toBe('•很想你\n- 还有');
+  await expect.poll(() => raw(page)).toBe('- 很想你\n- 还有');
   await page.keyboard.press('Tab');
-  await expect.poll(() => shown(page)).toBe('•很想你\n  - 还有');
+  await expect.poll(() => raw(page)).toBe('- 很想你\n  - 还有');
+  const bullets = () =>
+    editor(page)
+      .locator('[data-md-marker]')
+      .evaluateAll((lines) => lines.map((line) => line.getAttribute('data-md-marker')));
+  await expect.poll(bullets).toEqual(['•', '◦']);
+  // Backspace at the text's start takes the item's markers away (block-markers-always-hidden D4).
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Backspace');
+  await expect.poll(() => raw(page)).toBe('- 很想你\n还有');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => raw(page)).toBe('- 很想你\n  - 还有');
+  await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await expect.poll(() => raw(page)).toBe('- 很想你\n  - 还有\n');
-  await expect(editor(page).locator('.md-marker')).toHaveText(['•', '◦']);
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
 });
 
@@ -157,9 +204,10 @@ test('[adr:markdown-formatting#6] FMT-09 the phone toolbar sits on the keyboard 
   expect(box.y + box.height).toBeGreaterThan(700);
   await page.keyboard.type('买花');
   await toolbar.getByRole('button', { name: '任务' }).tap();
-  await expect.poll(() => shown(page)).toBe('- [ ] 买花');
+  await expect.poll(() => raw(page)).toBe('- [ ] 买花');
   await toolbar.getByRole('button', { name: '引用' }).tap();
-  await expect.poll(() => shown(page)).toBe('> - [ ] 买花');
+  await expect.poll(() => raw(page)).toBe('> - [ ] 买花');
+  await expect.poll(() => shown(page)).toBe('买花');
   // Its buttons never take the focus from the text.
   await expect(editor(page)).toBeFocused();
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
