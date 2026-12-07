@@ -133,6 +133,9 @@ function linkAt(formats: Markup, at: number): Inline | undefined {
 
 const opens = (href: string) => window.open(href, '_blank', 'noopener,noreferrer');
 
+/** How long after a tap its own mouse events may still arrive. */
+const TAP_MOUSE_MS = 1000;
+
 const coarse = () => globalThis.matchMedia?.('(pointer: coarse)').matches ?? false;
 
 /**
@@ -169,6 +172,9 @@ export function formatsPlugin({
     return false;
   };
   let touch: { x: number; y: number; line: number } | null = null;
+  // When a tap's `touchend` cannot be cancelled, the browser still sends the tap's mouse
+  // events after it; the box already answered the tap, so they must not press it again.
+  let tapped = -Infinity;
   const tap = (view: EditorView, event: Event, line: number | null) => {
     if (line === null || !onTask) return false;
     event.preventDefault();
@@ -192,8 +198,15 @@ export function formatsPlugin({
       handleDOMEvents: {
         focus: (view) => focus(view, true),
         blur: (view) => focus(view, false),
-        mousedown: (view, event) =>
-          event.button === 0 && tap(view, event, boxAt(view, event.target, event.clientX)),
+        mousedown: (view, event) => {
+          if (event.button !== 0) return false;
+          const line = boxAt(view, event.target, event.clientX);
+          if (line !== null && event.timeStamp - tapped < TAP_MOUSE_MS) {
+            event.preventDefault();
+            return true;
+          }
+          return tap(view, event, line);
+        },
         touchstart: (view, event) => {
           const point = event.touches.length === 1 ? event.touches[0]! : null;
           const line = point && boxAt(view, event.target, point.clientX);
@@ -207,6 +220,7 @@ export function formatsPlugin({
           const point = event.changedTouches[0];
           if (!start || !point) return false;
           if (Math.hypot(point.clientX - start.x, point.clientY - start.y) > 10) return false;
+          tapped = event.timeStamp;
           return tap(view, event, start.line);
         },
       },

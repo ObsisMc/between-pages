@@ -239,6 +239,32 @@ test('on an iPhone one Enter breaks the line once, before anything is typed on i
   expect(await raw(page)).toBe('> 引用\n写\n后面');
 });
 
+test('[adr:block-markers-always-hidden#4] on a phone one tap on a task’s box checks it once', async ({
+  browser,
+  browserName,
+}) => {
+  test.setTimeout(90_000);
+  const page = await writeToday(browser, `mdtap-${browserName}-${run}`, {
+    viewport: { width: 390, height: 664 },
+    touch: true,
+    iPhone: true,
+  });
+  await editor(page).tap();
+  await pasteInto(page, '- [ ] 买花\n后面');
+  const task = editor(page).locator('[data-md-task]');
+  const box = (await task.boundingBox())!;
+  const indent = await task.evaluate((line) => parseFloat(getComputedStyle(line).paddingLeft));
+  // A tap whose touchend is not cancelled is followed by its own mouse events, which
+  // must not press the box a second time.
+  await page.touchscreen.tap(box.x + indent / 2, box.y + box.height / 2);
+  await expect.poll(() => raw(page)).toBe('- [x] 买花\n后面');
+  await expect(task).toHaveAttribute('data-md-task', 'checked');
+  await page.touchscreen.tap(box.x + indent / 2, box.y + box.height / 2);
+  await expect.poll(() => raw(page)).toBe('- [ ] 买花\n后面');
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
+  expect(await raw(page)).toBe('- [ ] 买花\n后面');
+});
+
 test('[adr:markdown-formatting#12] FMT-10 the info line sticks to the top of a long diary and says when offline', async ({
   browser,
   browserName,
