@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devices, expect, test, type Browser, type Page } from '@playwright/test';
 import { devLogin } from './login.ts';
 
 // Writing with Markdown formats through the real stack in Chromium and WebKit
@@ -20,6 +20,8 @@ async function writeToday(
   options: {
     viewport?: { width: number; height: number };
     touch?: boolean;
+    /** An iPhone's user agent, which takes ProseMirror's iOS paths. */
+    iPhone?: boolean;
     /** Runs on the new page before anything loads. */
     before?: (page: Page) => Promise<void>;
   } = {},
@@ -28,6 +30,7 @@ async function writeToday(
     await browser.newContext({
       viewport: options.viewport ?? { width: 1280, height: 800 },
       ...(options.touch ? { hasTouch: true, isMobile: true } : {}),
+      ...(options.iPhone ? { userAgent: devices['iPhone 13'].userAgent } : {}),
     })
   ).newPage();
   await options.before?.(page);
@@ -211,6 +214,29 @@ test('[adr:markdown-formatting#6] FMT-09 the phone toolbar sits on the keyboard 
   // Its buttons never take the focus from the text.
   await expect(editor(page)).toBeFocused();
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
+});
+
+test('on an iPhone one Enter breaks the line once, before anything is typed on it', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'webkit', 'the iPhone’s Enter path is WebKit’s');
+  test.setTimeout(90_000);
+  const page = await writeToday(browser, `mdenter-${browserName}-${run}`, {
+    viewport: { width: 390, height: 664 },
+    touch: true,
+    iPhone: true,
+  });
+  await editor(page).tap();
+  await pasteInto(page, '> 引用\n后面');
+  await page.getByText('引用').tap();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('写');
+  // ProseMirror replays an iOS Enter 200 ms after it when the page did not change; a
+  // second line break would be saved as well.
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
+  expect(await raw(page)).toBe('> 引用\n写\n后面');
 });
 
 test('[adr:markdown-formatting#12] FMT-10 the info line sticks to the top of a long diary and says when offline', async ({

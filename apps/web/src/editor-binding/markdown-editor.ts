@@ -9,6 +9,7 @@ import {
   commandOf,
   commandTransaction,
   formatKeys,
+  lineBreaks,
   type Command,
   type FormatAction,
 } from './keys.ts';
@@ -177,15 +178,6 @@ export function createMarkdownEditor(
           event.preventDefault();
           return history(inputType === 'historyUndo' ? 'undo' : 'redo');
         }
-        if (
-          (inputType === 'insertParagraph' || inputType === 'insertLineBreak') &&
-          !view.composing
-        ) {
-          event.preventDefault();
-          if (inputType === 'insertParagraph') newLine();
-          else insert('\n');
-          return true;
-        }
         return false;
       },
       paste: (_view, event) => {
@@ -228,9 +220,8 @@ export function createMarkdownEditor(
             lengthOf(tr.doc) <= maxLength ||
             lengthOf(tr.doc) <= lengthOf(state.doc),
         }),
+        lineBreaks(newLine, () => insert('\n')),
         keymap({
-          Enter: newLine,
-          'Shift-Enter': () => insert('\n'),
           ...formatKeys(run),
           Backspace: () => run(unmarkLine) || erase(-1),
           Delete: () => erase(1),

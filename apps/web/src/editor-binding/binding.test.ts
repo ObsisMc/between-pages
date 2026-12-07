@@ -694,6 +694,36 @@ describe('personal undo', () => {
     expect(editor.serverText()).toBe('一\n');
   });
 
+  it('breaks the line once when iOS replays the Enter key after its own line break', () => {
+    const editor = setup();
+    const { view } = editor;
+    // What prosemirror-view does on iOS: lets the Enter keydown through, then, with no DOM
+    // change after it, hands the same key to `handleKeyDown` with no keydown event.
+    const replay = () =>
+      view.someProp('handleKeyDown', (handle) =>
+        handle(view, new KeyboardEvent('keydown', { key: 'Enter' })),
+      );
+    const enterDown = () =>
+      view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const breakLine = (inputType: string) =>
+      view.dom.dispatchEvent(
+        new InputEvent('beforeinput', { inputType, bubbles: true, cancelable: true }),
+      );
+    editor.type('一');
+    enterDown();
+    expect(editor.text()).toBe('一\n');
+
+    breakLine('insertParagraph');
+    replay();
+    breakLine('insertLineBreak');
+    replay();
+    expect(editor.text()).toBe('一\n\n\n');
+
+    // A real Enter after that breaks the line again.
+    enterDown();
+    expect(editor.text()).toBe('一\n\n\n\n');
+  });
+
   it('read-only makes no operation from typing, pasting or undo, and still shows remote text', () => {
     const editor = alongsideBob();
     editor.type('累');

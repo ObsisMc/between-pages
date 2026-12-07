@@ -1,5 +1,5 @@
 import type { Markup } from '@between-pages/markup';
-import { TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
+import { Plugin, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import {
   indentItems,
   setBlock,
@@ -78,4 +78,41 @@ export function formatKeys(run: (command: Command) => boolean): Record<string, (
     Tab: () => run((context) => indentItems(context, 1)),
     'Shift-Tab': () => run((context) => indentItems(context, -1)),
   };
+}
+
+/**
+ * Enter (`paragraph`) and Shift-Enter (`lineBreak`), from the keys or as the browser's
+ * `beforeinput`, each break the line once; it goes after the plugins that see keys first.
+ * On iOS ProseMirror lets the Enter key through and, unless the DOM changes within 200 ms,
+ * replays it to `handleKeyDown` with no keydown event of its own; the `beforeinput` here
+ * cancels the browser's break, so no change comes and the replay would break it again.
+ */
+export function lineBreaks(paragraph: () => boolean, lineBreak: () => boolean): Plugin {
+  let broken = false;
+  return new Plugin({
+    props: {
+      handleKeyDown: (_view, event) => {
+        if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey) return false;
+        if (broken) {
+          broken = false;
+          return true;
+        }
+        return event.shiftKey ? lineBreak() : paragraph();
+      },
+      handleDOMEvents: {
+        keydown: () => {
+          broken = false;
+          return false;
+        },
+        beforeinput: (view, event) => {
+          const { inputType } = event as InputEvent;
+          if (inputType !== 'insertParagraph' && inputType !== 'insertLineBreak') return false;
+          if (view.composing) return false;
+          event.preventDefault();
+          broken = true;
+          return inputType === 'insertParagraph' ? paragraph() : lineBreak();
+        },
+      },
+    },
+  });
 }
