@@ -236,7 +236,8 @@ test('on an iPhone one Enter breaks the line once, before anything is typed on i
   // ProseMirror replays an iOS Enter 200 ms after it when the page did not change; a
   // second line break would be saved as well.
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
-  expect(await raw(page)).toBe('> 引用\n写\n后面');
+  // The new line stays in the quote (block-markers-always-hidden D4).
+  expect(await raw(page)).toBe('> 引用\n> 写\n后面');
 });
 
 test('[adr:block-markers-always-hidden#4] on a phone one tap on a task’s box checks it once', async ({

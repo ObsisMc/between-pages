@@ -1,7 +1,7 @@
 import { markup } from '@between-pages/markup';
 import { describe, expect, it } from 'vitest';
 import {
-  continueList,
+  continueBlock,
   indentItems,
   setBlock,
   toggleInline,
@@ -113,11 +113,26 @@ describe('format commands (markdown-formatting D6, D7)', () => {
   });
 
   it('continues a list on Enter and ends it on an empty item', () => {
-    expect(run('- 一|', continueList)).toBe('- 一\n- |');
-    expect(run('> 9. 一|', continueList)).toBe('> 9. 一\n> 10. |');
-    expect(run('  - [x] 一|', continueList)).toBe('  - [x] 一\n  - [ ] |');
-    expect(run('- 一\n- |', continueList)).toBe('- 一\n|');
-    expect(run('一|', continueList)).toBeNull();
+    expect(run('- 一|', continueBlock)).toBe('- 一\n- |');
+    expect(run('> 9. 一|', continueBlock)).toBe('> 9. 一\n> 10. |');
+    expect(run('  - [x] 一|', continueBlock)).toBe('  - [x] 一\n  - [ ] |');
+    expect(run('- 一\n- |', continueBlock)).toBe('- 一\n|');
+    expect(run('一|', continueBlock)).toBeNull();
+  });
+
+  it('[adr:block-markers-always-hidden#5] continues a quote on Enter and ends one level on an empty line', () => {
+    expect(run('> 一|', continueBlock)).toBe('> 一\n> |');
+    expect(run('> 一|二', continueBlock)).toBe('> 一\n> |二');
+    expect(run('> > 一|', continueBlock)).toBe('> > 一\n> > |');
+    expect(run('> 一\n> |', continueBlock)).toBe('> 一\n|');
+    expect(run('> > |', continueBlock)).toBe('> |');
+    // An empty item in a quote leaves a quote line; Enter there ends the quote.
+    expect(run('> - 一\n> - |', continueBlock)).toBe('> - 一\n> |');
+    // The other person's `>` stays: a plain split instead.
+    expect(run('> |', continueBlock, [0])).toBeNull();
+    // A lazy line has no `>` of its own to continue.
+    expect(run('> 一\n二|', continueBlock)).toBeNull();
+    expect(run('# 标题|', continueBlock)).toBeNull();
   });
 
   it('[adr:block-markers-always-hidden#5] takes a list, heading or quote marker away on Backspace right after it', () => {

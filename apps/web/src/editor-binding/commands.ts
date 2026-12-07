@@ -259,27 +259,40 @@ export function indentItems(context: CommandContext, direction: 1 | -1): Command
 
 /**
  * Enter in a list item: the next item, numbered on; on an item with nothing after its
- * marker, the list ends there instead (its marker deleted). Null leaves it a plain split.
+ * marker, the list ends there instead (its marker deleted). Enter on a line with written
+ * quote markers: the next line in the same quote; on one with nothing after them, one
+ * quote level ends there instead. Null leaves it a plain split.
  */
-export function continueList(context: CommandContext): CommandResult {
+export function continueBlock(context: CommandContext): CommandResult {
   const { text, from, to } = context;
   const line = context.formats.lines.find((l) => l.from <= from && to <= l.to);
-  if (!line || !isItem(line)) return null;
+  if (!line?.block) return null;
   const lead = leadOf(text, line);
   if (from < lead.end) return null;
+  const item = isItem(line);
+  if (!item && !(line.block.quote && lead.quote > line.from)) return null;
   if (line.to === lead.end) {
-    const ended = result(context, [{ from: lead.quote, to: lead.end, insert: '' }]);
+    const ended = result(
+      context,
+      item
+        ? [{ from: lead.quote, to: lead.end, insert: '' }]
+        : [{ from: text.lastIndexOf('>', lead.quote - 1), to: lead.end, insert: '' }],
+    );
     return ended && 'refusal' in ended ? null : ended;
   }
-  const block = line.block!;
-  const marker = text.slice(lead.indent, lead.end);
-  const next =
-    block.kind === 'ordered'
-      ? marker.replace(/\d+/, (n) => String(Number(n) + 1))
-      : block.kind === 'task'
-        ? marker.replace(/\[[ xX]\]/, '[ ]')
-        : marker;
-  const insert = '\n' + text.slice(line.from, lead.indent) + next;
+  let next = '';
+  if (item) {
+    const block = line.block;
+    const marker = text.slice(lead.indent, lead.end);
+    next =
+      text.slice(lead.quote, lead.indent) +
+      (block.kind === 'ordered'
+        ? marker.replace(/\d+/, (n) => String(Number(n) + 1))
+        : block.kind === 'task'
+          ? marker.replace(/\[[ xX]\]/, '[ ]')
+          : marker);
+  }
+  const insert = '\n' + text.slice(line.from, lead.quote) + next;
   const at = from + insert.length;
   return { edits: [{ from, to, insert }], selection: { from: at, to: at } };
 }

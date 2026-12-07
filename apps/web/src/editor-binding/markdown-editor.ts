@@ -2,7 +2,7 @@ import { markup, portable, type Markup } from '@between-pages/markup';
 import { keymap } from 'prosemirror-keymap';
 import { EditorState, Plugin, TextSelection, type Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { continueList, unmarkLine } from './commands.ts';
+import { continueBlock, unmarkLine } from './commands.ts';
 import { formatsPlugin, measureLead } from './formats.ts';
 import { plainText } from './input.ts';
 import {
@@ -203,7 +203,7 @@ export function createMarkdownEditor(
   });
 
   function newLine(): boolean {
-    return run(continueList) || insert('\n');
+    return run(continueBlock) || insert('\n');
   }
 
   function stateOf(text: string): EditorState {
