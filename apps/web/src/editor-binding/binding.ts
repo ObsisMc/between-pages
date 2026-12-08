@@ -29,12 +29,14 @@ import * as Y from 'yjs';
 import { hasControlCharacter, pasteFits, plainText } from './input.ts';
 import { changesOf, intentOf, type Change, type EditIntent } from './intent.ts';
 import { createMarginBars } from './margin-bars.ts';
-import { continueList, toggleTask, unmarkLine } from './commands.ts';
+import { continueBlock, toggleTask, unmarkLine } from './commands.ts';
 import { formatsPlugin, measureLead } from './formats.ts';
 import {
   commandOf,
   commandTransaction,
   formatKeys,
+  lineBreaks,
+  typedLeads,
   type Command,
   type FormatAction,
 } from './keys.ts';
@@ -680,11 +682,12 @@ export function createEditorBinding(
         ...typingPlugins(typing),
         // Every update may move or change the unread lines.
         new Plugin({ view: (shown) => createMarginBars(shown) }),
+        // Both split the line: there is only one kind of line break (invariant 13); Enter in
+        // a list item or a quote also starts the next one (markdown-formatting D6,
+        // block-markers-always-hidden D4).
+        lineBreaks(newLine, () => insert('\n')),
+        typedLeads(runFormat),
         keymap({
-          // Both split the line: there is only one kind of line break (invariant 13); Enter
-          // in a list item also starts the next one (markdown-formatting D6).
-          Enter: newLine,
-          'Shift-Enter': () => insert('\n'),
           ...formatKeys(runFormat),
           'Mod-z': () => history('undo'),
           'Mod-Shift-z': () => history('redo'),
@@ -748,15 +751,6 @@ export function createEditorBinding(
         if (inputType === 'historyUndo' || inputType === 'historyRedo') {
           event.preventDefault();
           history(inputType === 'historyUndo' ? 'undo' : 'redo');
-          return true;
-        }
-        if (
-          (inputType === 'insertParagraph' || inputType === 'insertLineBreak') &&
-          !view.composing
-        ) {
-          event.preventDefault();
-          if (inputType === 'insertParagraph') newLine();
-          else insert('\n');
           return true;
         }
         return false;
@@ -1149,9 +1143,9 @@ export function createEditorBinding(
     return true;
   }
 
-  /** Enter: the next list item, or a plain split. */
+  /** Enter: the next list item or quote line, or a plain split. */
   function newLine(): boolean {
-    return runFormat(continueList) || insert('\n');
+    return runFormat(continueBlock) || insert('\n');
   }
 
   /**

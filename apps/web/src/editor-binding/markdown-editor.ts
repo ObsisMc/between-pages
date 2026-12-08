@@ -2,13 +2,15 @@ import { markup, portable, type Markup } from '@between-pages/markup';
 import { keymap } from 'prosemirror-keymap';
 import { EditorState, Plugin, TextSelection, type Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { continueList, unmarkLine } from './commands.ts';
+import { continueBlock, unmarkLine } from './commands.ts';
 import { formatsPlugin, measureLead } from './formats.ts';
 import { plainText } from './input.ts';
 import {
   commandOf,
   commandTransaction,
   formatKeys,
+  lineBreaks,
+  typedLeads,
   type Command,
   type FormatAction,
 } from './keys.ts';
@@ -177,15 +179,6 @@ export function createMarkdownEditor(
           event.preventDefault();
           return history(inputType === 'historyUndo' ? 'undo' : 'redo');
         }
-        if (
-          (inputType === 'insertParagraph' || inputType === 'insertLineBreak') &&
-          !view.composing
-        ) {
-          event.preventDefault();
-          if (inputType === 'insertParagraph') newLine();
-          else insert('\n');
-          return true;
-        }
         return false;
       },
       paste: (_view, event) => {
@@ -211,7 +204,7 @@ export function createMarkdownEditor(
   });
 
   function newLine(): boolean {
-    return run(continueList) || insert('\n');
+    return run(continueBlock) || insert('\n');
   }
 
   function stateOf(text: string): EditorState {
@@ -228,9 +221,9 @@ export function createMarkdownEditor(
             lengthOf(tr.doc) <= maxLength ||
             lengthOf(tr.doc) <= lengthOf(state.doc),
         }),
+        lineBreaks(newLine, () => insert('\n')),
+        typedLeads(run),
         keymap({
-          Enter: newLine,
-          'Shift-Enter': () => insert('\n'),
           ...formatKeys(run),
           Backspace: () => run(unmarkLine) || erase(-1),
           Delete: () => erase(1),

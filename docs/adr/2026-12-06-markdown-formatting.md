@@ -4,7 +4,7 @@
 - 日期：2026-12-06
 - 决策者：Ray
 - 范围：领域
-- 关联：依赖 diary-collaboration-kernel；依赖 email-preview-passages；依赖 google-copy-beyond-diaries；取代 ADR-0006 的后果中富文本的服务端格式检查；取代 shared-pages 的D2 的纯文字；取代 unread-and-day-page 的不变量 4 中生效格式标记的部分；取代 text-round-numbers 的D3 中格式标记的计字；D5 中块级标记与勾选框的露出及不变量 14 被 block-markers-always-hidden 取代
+- 关联：依赖 diary-collaboration-kernel；依赖 email-preview-passages；依赖 google-copy-beyond-diaries；取代 ADR-0006 的后果中富文本的服务端格式检查；取代 shared-pages 的D2 的纯文字；取代 unread-and-day-page 的不变量 4 中生效格式标记的部分；取代 text-round-numbers 的D3 中格式标记的计字；D5 中块级标记与勾选框的露出及不变量 14 被 block-markers-always-hidden 取代；D6 中手机工具栏的显示方式被 phone-toolbar-on-demand 取代
 
 日记、共享页面、礼物卡片、心愿备注和纪念日备注都可以写格式：粗体、斜体、删除线、行内代码、链接、三级标题、有序和无序列表、任务勾选框、引用、分隔线，加上 emoji。格式就是 Markdown（CommonMark 与 GFM 的一个子集）：`**`、`#`、`- [ ]` 这些标记和其他字一样，是写它的人自己的普通字符。存储、同步、`acceptBatch` 校验和接口都不变，存下来的文本始终是标准 Markdown，复制出去就是导出（段内换行补成硬换行，别的工具里也换行），粘贴进来就是导入。写作时像 Obsidian 的实时预览：光标所在的格式露出原始标记，其余地方只显示效果。编辑器的文档改成一行一个段落节点（`Y.Text` 不变），标题、列表、引用用行级样式画，长列表项折行后对齐。格式按标准 Markdown 判定，不看是谁写的：两个人互相信任，对方加在我的字上的 `**` 一样生效；只是标记字符归打出它的人，所以这处格式只有对方能去掉。生效的标记不算正文：不算未读、不参与轮次编号、不计入邮件预览。所有显示（编辑器、阅读、Google Docs、邮件）都经过新包 `packages/markup` 里的同一个纯函数。每篇上方的信息行顺带改成一排 ghost 图标按钮（emoji、同步、Google Docs、历史），电脑上滚到顶部后吸顶。
 

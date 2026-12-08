@@ -81,3 +81,55 @@ test('[adr:partner-local-dates#1] [adr:partner-local-dates#5] the partner’s bi
   await expect(a.getByRole('heading', { level: 1 })).toHaveText(`${name('b')} 的生日`);
   await expect(a.getByText(`围巾 · 我送的`)).toBeVisible();
 });
+
+test('[adr:phone-toolbar-on-demand#4] on a phone a note opens the emoji picker under itself, with no format bar', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'only Chromium emulates a phone’s coarse pointer');
+  test.setTimeout(60_000);
+  const name = (who: string) => `${who}${browserName}${run}note`;
+  const a = await (
+    await browser.newContext({
+      viewport: { width: 375, height: 667 },
+      hasTouch: true,
+      isMobile: true,
+    })
+  ).newPage();
+  await a.goto('/login');
+  await devLogin(a, name('a'));
+  await expect(a.getByRole('button', { name: `账号：${name('a')}` })).toBeAttached();
+  await a.goto('/partner');
+  await a.getByRole('button', { name: '生成邀请链接' }).click();
+  const link = await a.getByLabel('邀请链接').inputValue();
+  const b = await signedIn(browser, name('b'), AHEAD);
+  await b.goto(link);
+  await b.getByRole('button', { name: '接受邀请' }).click();
+  await expect(b).toHaveURL(/\/spaces\/[0-9a-f-]{36}$/);
+
+  await a.goto('/anniversaries');
+  await a.getByRole('button', { name: '记下一天' }).tap();
+  const dialog = a.getByRole('dialog', { name: '记下一天' });
+  const note = dialog.getByRole('textbox', { name: '备注' });
+  await note.tap();
+  await a.keyboard.type('一起看海');
+  await expect(a.getByRole('toolbar', { name: '格式' })).toHaveCount(0);
+  await expect(a.getByRole('button', { name: '格式' })).toHaveCount(0);
+
+  await dialog.getByRole('button', { name: '插入表情' }).tap();
+  const picker = dialog.getByRole('dialog', { name: '表情' });
+  await expect(picker.getByRole('gridcell').first()).toBeVisible();
+  await expect(note).not.toBeFocused();
+  // Under the note and on the screen, never over it.
+  const field = (await note.boundingBox())!;
+  const below = (await picker.boundingBox())!;
+  expect(field.y + field.height).toBeLessThanOrEqual(below.y);
+  expect(field.y).toBeGreaterThanOrEqual(0);
+  expect(below.y + below.height).toBeLessThanOrEqual(667);
+  await picker.getByRole('gridcell').first().tap();
+  await expect.poll(async () => [...((await note.textContent()) ?? '')].length).toBe(5);
+  // The button again: the picker goes, the note has the focus back.
+  await dialog.getByRole('button', { name: '插入表情' }).tap();
+  await expect(picker).toHaveCount(0);
+  await expect(note).toBeFocused();
+});

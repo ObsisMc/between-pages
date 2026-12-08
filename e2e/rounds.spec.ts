@@ -240,6 +240,16 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   await synced(mine(a));
   await expect.poll(() => numbers(mine(a))).toEqual(['1', '1', '2']);
   await expect.poll(() => numbers(theirs(b))).toEqual(['1', '1', '2']);
+  // A number ending a line takes no room: each line stays one line high.
+  expect(
+    await editorIn(mine(a)).evaluate((element) =>
+      [...element.children].map((line) =>
+        Math.round(
+          line.getBoundingClientRect().height / parseFloat(getComputedStyle(line).lineHeight),
+        ),
+      ),
+    ),
+  ).toEqual([1, 1]);
   await shot(a, 'rounds-a-own-diary');
   await shot(b, 'rounds-b-same-numbers');
 

@@ -694,6 +694,36 @@ describe('personal undo', () => {
     expect(editor.serverText()).toBe('一\n');
   });
 
+  it('breaks the line once when iOS replays the Enter key after its own line break', () => {
+    const editor = setup();
+    const { view } = editor;
+    // What prosemirror-view does on iOS: lets the Enter keydown through, then, with no DOM
+    // change after it, hands the same key to `handleKeyDown` with no keydown event.
+    const replay = () =>
+      view.someProp('handleKeyDown', (handle) =>
+        handle(view, new KeyboardEvent('keydown', { key: 'Enter' })),
+      );
+    const enterDown = () =>
+      view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const breakLine = (inputType: string) =>
+      view.dom.dispatchEvent(
+        new InputEvent('beforeinput', { inputType, bubbles: true, cancelable: true }),
+      );
+    editor.type('一');
+    enterDown();
+    expect(editor.text()).toBe('一\n');
+
+    breakLine('insertParagraph');
+    replay();
+    breakLine('insertLineBreak');
+    replay();
+    expect(editor.text()).toBe('一\n\n\n');
+
+    // A real Enter after that breaks the line again.
+    enterDown();
+    expect(editor.text()).toBe('一\n\n\n\n');
+  });
+
   it('read-only makes no operation from typing, pasting or undo, and still shows remote text', () => {
     const editor = alongsideBob();
     editor.type('累');
@@ -1625,21 +1655,22 @@ describe('Markdown formats in the editor (markdown-formatting D2, D5 第二档)'
     const editor = setup();
     editor.paste('**粗**的\n# 标题\n> 引用\n  - 嵌套\n1. 一\n   续');
     expect(editor.text()).toBe('**粗**的\n# 标题\n> 引用\n  - 嵌套\n1. 一\n   续');
-    // A selection over every line shows every marker (D5).
+    // A selection over every line shows the inline markers it touches; the leading ones
+    // stay hidden, the line's style drawing them (block-markers-always-hidden D1).
     editor.view.dom.dispatchEvent(new FocusEvent('focus'));
     editor.select(0, editor.text().length);
     expect(lines(editor)).toEqual([
       { text: '**粗**的', className: 'editor-line', lead: '' },
-      { text: '# 标题', className: 'editor-line md-line md-heading md-h1', lead: '2' },
-      { text: '> 引用', className: 'editor-line md-line md-quote md-quoted', lead: '2' },
-      { text: '  - 嵌套', className: 'editor-line md-line md-bullet md-item', lead: '4' },
-      { text: '1. 一', className: 'editor-line md-line md-ordered md-item', lead: '3' },
-      // A list item's later line hangs as far as its indentation, under the item's text.
-      { text: '   续', className: 'editor-line md-line md-ordered md-continued', lead: '3' },
+      { text: '# 标题', className: 'editor-line md-line md-heading md-h1', lead: '0' },
+      { text: '> 引用', className: 'editor-line md-line md-quote md-quoted', lead: '0' },
+      { text: '  - 嵌套', className: 'editor-line md-line md-bullet md-item', lead: '0' },
+      { text: '1. 一', className: 'editor-line md-line md-ordered md-item', lead: '0' },
+      { text: '   续', className: 'editor-line md-line md-ordered md-continued', lead: '0' },
     ]);
-    // Every effective marker stays in the text, shown lighter; the leading ones hang.
-    expect(texts(editor, '.md-mark')).toEqual(['**', '**', '# ', '> ', '  - ', '1. ', '   ']);
-    expect(texts(editor, '.md-lead')).toEqual(['# ', '> ', '  - ', '1. ', '   ']);
+    // Every effective marker stays in the text, the inline ones shown lighter.
+    expect(texts(editor, '.md-mark')).toEqual(['**', '**']);
+    expect(texts(editor, '.md-hidden')).toEqual(['# ', '> ', '  - ', '1. ', '   ']);
+    expect(texts(editor, '.md-lead')).toEqual([]);
     expect(texts(editor, '.md-strong').join('')).toBe('**粗**');
     expect(texts(editor, '.md-quote-text').join('')).toBe('> 引用');
   });
@@ -1685,50 +1716,100 @@ describe('Markdown formats while writing (markdown-formatting D5, D6, D7)', () =
   const focus = (editor: ReturnType<typeof setup>, on = true) =>
     editor.view.dom.dispatchEvent(new FocusEvent(on ? 'focus' : 'blur'));
 
-  it('[adr:markdown-formatting#5] shows the markers the caret touches and hides the others', () => {
+  const drawn = (editor: ReturnType<typeof setup>) =>
+    [...editor.view.dom.children].map((line) =>
+      ['data-md-marker', 'data-md-task', 'data-md-rule']
+        .filter((name) => line.hasAttribute(name))
+        .map((name) => `${name.slice(8)}=${line.getAttribute(name)}`)
+        .join(' '),
+    );
+
+  it('[adr:markdown-formatting#5] [adr:block-markers-always-hidden#1] shows the inline markers the caret touches; leading markers stay hidden', () => {
     const editor = setup();
     editor.paste('今天**很想你**呀\n- 一项');
     focus(editor);
     editor.select(0);
     expect(texts(editor, '.md-hidden')).toEqual(['**', '**', '- ']);
-    expect(texts(editor, '.md-marker')).toEqual(['•']);
+    expect(drawn(editor)).toEqual(['', 'marker=•']);
     // Touching the bold's end shows its markers; the list line stays as read.
     editor.select(2);
     expect(texts(editor, '.md-mark')).toEqual(['**', '**']);
     expect(texts(editor, '.md-hidden')).toEqual(['- ']);
-    // On the list line its marker shows, hanging, and no bullet is drawn.
+    // On the list line too its marker stays hidden and the bullet drawn.
     editor.select(14);
-    expect(texts(editor, '.md-lead')).toEqual(['- ']);
-    expect(texts(editor, '.md-marker')).toEqual([]);
+    expect(texts(editor, '.md-hidden')).toEqual(['**', '**', '- ']);
+    expect(texts(editor, '.md-lead')).toEqual([]);
+    expect(drawn(editor)).toEqual(['', 'marker=•']);
     // Without the focus every marker hides; the text never changes.
     focus(editor, false);
     expect(texts(editor, '.md-hidden')).toEqual(['**', '**', '- ']);
     expect(editor.text()).toBe('今天**很想你**呀\n- 一项');
   });
 
-  it('[adr:markdown-formatting#14] draws no box on the line the caret is on', () => {
+  it('[adr:block-markers-always-hidden#1] [adr:block-markers-always-hidden#6] shows an empty block’s markers only while the caret is on it', () => {
     const editor = setup();
-    editor.paste('- [ ] 买花\n下');
+    editor.paste('- [ ] 买花\n- [ ] \n# \n---\n下');
     focus(editor);
     editor.select(editor.text().length);
-    expect(editor.view.dom.querySelectorAll('.md-box')).toHaveLength(1);
-    editor.select(3);
-    expect(editor.view.dom.querySelectorAll('.md-box')).toHaveLength(0);
+    expect(texts(editor, '.md-lead')).toEqual([]);
+    expect(drawn(editor)).toEqual(['task=', 'task=', '', 'rule=', '']);
+    expect(editor.view.dom.querySelectorAll('[data-md-empty]')).toHaveLength(3);
+    // The empty task under the caret: its markers hang in the indent; nothing is drawn.
+    editor.select(15);
     expect(texts(editor, '.md-lead')).toEqual(['- [ ] ']);
+    expect(drawn(editor)).toEqual(['task=', '', '', 'rule=', '']);
+    editor.select(18);
+    expect(texts(editor, '.md-lead')).toEqual(['# ']);
+    editor.select(22);
+    expect(texts(editor, '.md-lead')).toEqual(['---']);
   });
 
-  it("[adr:markdown-formatting#10] a box checks the own task and refuses the other person's", () => {
+  it('[adr:block-markers-always-hidden#2] puts no node of a block format in a line', () => {
+    const editor = setup();
+    editor.paste('- [x] 买花\n  - 二\n1. 一\n> 引\n---');
+    focus(editor);
+    editor.select(0);
+    expect(editor.view.dom.querySelectorAll('[contenteditable="false"], input')).toHaveLength(0);
+    expect(drawn(editor)).toEqual(['task=checked', 'marker=◦', 'marker=1.', '', 'rule=']);
+  });
+
+  it('[adr:block-markers-always-hidden#3] keeps the caret off hidden leading markers', () => {
+    const editor = setup();
+    editor.paste('上\n  - [ ] 买花\n# 标题');
+    focus(editor);
+    // Anywhere from the line's start to its text: onto the text.
+    editor.select(2);
+    expect(editor.caret()).toEqual([10, 10]);
+    editor.select(5);
+    expect(editor.caret()).toEqual([10, 10]);
+    // Leftwards from the text's start: on to the end of the line above.
+    editor.select(9);
+    expect(editor.caret()).toEqual([1, 1]);
+    // A range's ends too, so typing over it keeps the markers.
+    editor.select(14, 16);
+    expect(editor.caret()).toEqual([15, 16]);
+    editor.select(11, 14);
+    expect(editor.caret()).toEqual([11, 15]);
+  });
+
+  it("[adr:markdown-formatting#10] [adr:block-markers-always-hidden#4] a press on the box checks the own task, keeps the caret and refuses the other person's", () => {
     const editor = setup();
     editor.paste('- [ ] 买花\n');
     editor.commit();
-    editor.view.dom.querySelector<HTMLInputElement>('.md-box')!.click();
+    const press = (line: number) =>
+      editor.view.dom.children[line]!.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: -1 }),
+      );
+    editor.select(8);
+    press(0);
     editor.commit();
     expect(editor.serverText()).toBe('- [x] 买花\n');
-    expect(editor.view.dom.querySelector<HTMLInputElement>('.md-box')!.checked).toBe(true);
+    expect(drawn(editor)[0]).toBe('task=checked');
+    expect(editor.caret()).toEqual([8, 8]);
 
     editor.bob((text) => text.insert(text.length, '- [ ] 看海'));
     const sent = editor.operations.length;
-    editor.view.dom.querySelectorAll<HTMLInputElement>('.md-box')[1]!.click();
+    press(1);
     expect(editor.refusals).toEqual(['FOREIGN_TASK']);
     expect(editor.operations).toHaveLength(sent);
     expect(editor.text()).toBe('- [x] 买花\n- [ ] 看海');

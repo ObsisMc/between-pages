@@ -73,6 +73,30 @@ describe('createMarkdownEditor', () => {
     expect(field.value()).toBe('- 围巾\n- 手套\n尺码\nM');
   });
 
+  it('[adr:block-markers-always-hidden#5] turns 【】 and 》 typed before a space into a task and a quote', () => {
+    const field = setup();
+    // A space as the browser types it: offered to handleTextInput first.
+    const space = () => {
+      const { from, to } = field.view.state.selection;
+      const done = field.view.someProp('handleTextInput', (handle) =>
+        handle(field.view, from, to, ' ', () => field.view.state.tr.insertText(' ')),
+      );
+      if (!done) field.type(' ');
+    };
+    field.type('- 【】');
+    space();
+    field.type('围巾');
+    field.press('Enter');
+    field.press('Enter');
+    field.type('》');
+    space();
+    field.type('暖和');
+    expect(field.value()).toBe('- [ ] 围巾\n> 暖和');
+    field.type('》');
+    space();
+    expect(field.value()).toBe('- [ ] 围巾\n> 暖和》 ');
+  });
+
   it('[adr:markdown-formatting#13] joins and splits lines as one line break, undoes across them, and pastes clipboard text as typed', () => {
     const field = setup('第一行\n第二行');
     field.select(4);
