@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as Y from 'yjs';
 import { BODY, authorRuns } from '@between-pages/collab';
+import { markup, stripMarkers } from '@between-pages/markup';
 import { VersionUnreadable } from '../errors.ts';
 import type { DiaryEvent } from '../events/events.ts';
 import { numberedRuns, readRounds, visibleRuns, type RoundRange } from '../rounds/rounds.ts';
@@ -144,13 +145,15 @@ export type SettledPoint = (timeline: readonly CommitPoint[]) => CommitPoint | n
 
 export const SHARED_PAGE_SIZE = 30;
 export const DAYS_PAGE_SIZE = 20;
-/** Characters, not UTF-16 units, as on the owner's list. */
-const EXCERPT_LENGTH = 80;
 /** A writer clock this far ahead of the server's receipt is not shown (kernel D15). */
 const CLOCK_TOLERANCE_MS = 60_000;
 
+/** Characters, not UTF-16 units, as on the owner's list. */
+const EXCERPT_LENGTH = 80;
+
+/** The words of a text without its effective Markdown markers (markdown-formatting D8). */
 const excerptOf = (text: string) =>
-  Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, EXCERPT_LENGTH).join('');
+  Array.from(stripMarkers(text).replace(/\s+/g, ' ').trim()).slice(0, EXCERPT_LENGTH).join('');
 
 /** The last version an epoch authorizes: where it froze, or the diary's current one while live. */
 const boundOf = (epoch: EpochRow, diary: DiaryRow) => epoch.frozenVersion ?? diary.version;
@@ -187,7 +190,9 @@ function uncoveredParts(
 /**
  * `viewer`'s list unread in `doc` (unread-and-day-page D2) as character runs in document
  * order: visible characters another author wrote that are neither in the viewer's read
- * coverage nor inserted after `cutoff`, the version of the newest history point. Character
+ * coverage nor inserted after `cutoff`, the version of the newest history point, nor an
+ * effective Markdown marker of the current text, which is never shown (markdown-formatting
+ * D9). Character
  * identity decides, never a version or time comparison of the whole diary (invariant 2).
  * `visible` is every visible character, `unsettled` the characters inserted after `cutoff`.
  */
@@ -217,8 +222,9 @@ async function unreadRuns(
   if (!others.length) return { unread: [], visible, unsettled: [] };
   const unsettled = cutoff < bound ? await queries.insertedAfter(diaryId, cutoff) : [];
   const covered = [...(read ?? (await queries.readRanges(viewer, diaryId))), ...unsettled];
+  const markers = markersOf(visible.map((run) => run.text).join(''), others);
   const byClient = Map.groupBy(
-    covered.sort((a, b) => a.from - b.from),
+    [...covered, ...markers].sort((a, b) => a.from - b.from),
     (range) => range.clientId,
   );
   const unread = others.flatMap((run) =>
@@ -231,6 +237,25 @@ async function unreadRuns(
     })),
   );
   return { unread, visible, unsettled };
+}
+
+/** The effective markers of `text` inside `runs`, by clientID and clock. */
+function markersOf(
+  text: string,
+  runs: readonly { clientId: number; from: number; to: number; at: number }[],
+): ClockRange[] {
+  const markers = markup(text).markers;
+  if (!markers.length) return [];
+  return runs.flatMap((run) => {
+    const end = run.at + run.to - run.from;
+    return markers
+      .filter((marker) => marker.to > run.at && marker.from < end)
+      .map((marker) => ({
+        clientId: run.clientId,
+        from: run.from + Math.max(marker.from, run.at) - run.at,
+        to: run.from + Math.min(marker.to, end) - run.at,
+      }));
+  });
 }
 
 /** Whether `viewer` has list unread in `doc`: any run of `unreadRuns`. */
@@ -249,8 +274,9 @@ async function summarize(
     if (!(error instanceof VersionUnreadable)) throw error;
     return { excerpt: null, hasText: false, unread: false };
   }
-  const excerpt = excerptOf(doc.getText(BODY).toString());
-  return { excerpt, hasText: excerpt !== '', unread: await unread(doc) };
+  const text = doc.getText(BODY).toString();
+  // A text of markers alone, a rule, still is text, though its excerpt is empty.
+  return { excerpt: excerptOf(text), hasText: text.trim() !== '', unread: await unread(doc) };
 }
 
 const dayAfter = (date: string) =>

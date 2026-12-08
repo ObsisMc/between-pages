@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
 import { authorRuns, groupRounds, numberRounds } from '@between-pages/collab';
+import { blankMarkers, markup } from '@between-pages/markup';
 import type { DiaryQueries, RoundSource } from '../store/store.ts';
 
 // Writing rounds of one diary version (text-round-numbers D2, D4). Which writes count is
@@ -150,7 +151,8 @@ export function tryVisibleRuns(
 
 /**
  * One version as author runs split by round, each with its displayed number or `null`
- * (D4 history): numbered by the same `numberRounds` the web app runs on live text.
+ * (D4 history): numbered by the same `numberRounds` the web app runs on live text, with the
+ * effective Markdown markers blanked first (markdown-formatting D9).
  */
 export function numberedRuns(
   visible: readonly VisibleRun[],
@@ -177,7 +179,18 @@ export function numberedRuns(
     }
     push(run.clock + run.text.length, null);
   }
-  const numbered = numberRounds(keyed);
+  // Effective markers are no text, so a passage of markers alone takes no number
+  // (markdown-formatting D9); spaces keep every index.
+  const text = keyed.map((piece) => piece.text).join('');
+  const blank = blankMarkers(text, markup(text).markers);
+  let offset = 0;
+  const numbered = numberRounds(
+    keyed.map((piece) => {
+      const start = offset;
+      offset += piece.text.length;
+      return { ...piece, text: blank.slice(start, offset) };
+    }),
+  );
   const runs: { author: string; text: string; round: number | null }[] = [];
   keyed.forEach(({ author, text }, i) => {
     const { round } = numbered[i]!;

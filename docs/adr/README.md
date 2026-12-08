@@ -47,7 +47,7 @@
 | [drag-right-for-later](./2026-12-03-drag-right-for-later.md) | 手机上横拖看轮次改为往右是更晚的轮，往左是更早的轮 | 已实现 | 领域 | 1/1 已完成 |
 | [rest-then-wheel-rounds](./2026-12-03-rest-then-wheel-rounds.md) | 电脑上鼠标在字上停半秒后用滚轮换轮，点字不再显示写入时间 | 已实现 | 领域 | 4/5 部分 |
 | [drop-firefox](./2026-12-04-drop-firefox.md) | 不再支持 Firefox，浏览器测试只跑 Chromium 与 WebKit | 已实现 | 技术栈 | 0/1 未开始 |
-| [markdown-formatting](./2026-12-06-markdown-formatting.md) | 文字用 Markdown 写格式：标记是写它的人的普通字符，按标准 Markdown 显示，写作时只在光标处露出 | 已采纳 | 领域 | 1/14 部分 |
+| [markdown-formatting](./2026-12-06-markdown-formatting.md) | 文字用 Markdown 写格式：标记是写它的人的普通字符，按标准 Markdown 显示，写作时只在光标处露出 | 已采纳 | 领域 | 8/14 部分 |
 <!-- adr-index:end -->
 
 ## 原则

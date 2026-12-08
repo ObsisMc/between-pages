@@ -56,6 +56,30 @@ export const unreadSpans = (
 ): Span[] => spansOf(runs, (run) => difference(run, coverageOf(read)));
 
 /**
+ * Indexed runs without the characters of `passages` (sorted, disjoint): text never shown,
+ * the effective Markdown markers (markdown-formatting D9), is never unread or kept.
+ */
+export function withoutPassages(
+  runs: readonly (VisibleRun & { index: number })[],
+  passages: readonly Span[],
+): (VisibleRun & { index: number })[] {
+  const out: (VisibleRun & { index: number })[] = [];
+  let next = 0;
+  for (const { client, clock, length, index } of runs) {
+    const end = index + length;
+    while (next < passages.length && passages[next]!.to <= index) next++;
+    let at = index;
+    for (let p = next; p < passages.length && passages[p]!.from < end; p++) {
+      const { from, to } = passages[p]!;
+      if (from > at) out.push({ client, clock: clock + at - index, length: from - at, index: at });
+      at = Math.max(at, to);
+    }
+    if (at < end) out.push({ client, clock: clock + at - index, length: end - at, index: at });
+  }
+  return out;
+}
+
+/**
  * The passages of indexed runs that are both `kept` and `read`, in text order, joined where
  * they touch: the read text `ReadMarks` keeps light (read-marks-until-leaving D1), never
  * overlapping `unreadSpans` of the same `read`.

@@ -8,10 +8,18 @@ import { read, repoFiles, report } from './lib.ts';
 
 /** Workspaces, the other workspaces each may import, and for packages the only externals. */
 const WORKSPACES: { dir: string; imports: string[]; externals?: string[] }[] = [
-  { dir: 'apps/api', imports: ['packages/contracts', 'packages/collab', 'packages/time'] },
-  { dir: 'apps/web', imports: ['packages/contracts', 'packages/collab', 'packages/time'] },
+  {
+    dir: 'apps/api',
+    imports: ['packages/contracts', 'packages/collab', 'packages/time', 'packages/markup'],
+  },
+  {
+    dir: 'apps/web',
+    imports: ['packages/contracts', 'packages/collab', 'packages/time', 'packages/markup'],
+  },
   { dir: 'packages/collab', imports: [], externals: ['yjs'] },
   { dir: 'packages/time', imports: [], externals: [] },
+  // markdown-formatting D4: the one judge of formatting, on one exact parser version.
+  { dir: 'packages/markup', imports: [], externals: ['@lezer/markdown', '@lezer/common'] },
   { dir: 'packages/contracts', imports: [], externals: ['zod'] },
 ];
 const TEST_EXTERNALS = ['vitest'];

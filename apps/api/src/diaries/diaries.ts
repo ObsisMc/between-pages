@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { BODY, createDiaryDoc } from '@between-pages/collab';
+import { stripMarkers } from '@between-pages/markup';
 import { isoDateIn } from '@between-pages/time';
 import { VersionUnreadable } from '../errors.ts';
 import { readRounds, type RoundRange } from '../rounds/rounds.ts';
@@ -31,8 +32,9 @@ export const LIST_PAGE_SIZE = 30;
 /** Characters, not UTF-16 units, so an emoji is never cut in half. */
 export const EXCERPT_LENGTH = 80;
 
+/** The words of a text without its effective Markdown markers (markdown-formatting D8). */
 const excerptOf = (text: string) =>
-  Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, EXCERPT_LENGTH).join('');
+  Array.from(stripMarkers(text).replace(/\s+/g, ' ').trim()).slice(0, EXCERPT_LENGTH).join('');
 
 export type CatchUp = {
   seq: number;

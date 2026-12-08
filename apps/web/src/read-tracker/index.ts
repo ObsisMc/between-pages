@@ -4,6 +4,7 @@ export {
   keptSpans,
   unread,
   unreadSpans,
+  withoutPassages,
   type ReadTracker,
   type ReadTrackerOptions,
   type Span,

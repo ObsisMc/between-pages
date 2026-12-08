@@ -7,6 +7,7 @@ export default defineConfig({
       { test: { name: 'contracts', root: 'packages/contracts', environment: 'node' } },
       { test: { name: 'collab', root: 'packages/collab', environment: 'node' } },
       { test: { name: 'time', root: 'packages/time', environment: 'node' } },
+      { test: { name: 'markup', root: 'packages/markup', environment: 'node' } },
       {
         test: {
           name: 'api',

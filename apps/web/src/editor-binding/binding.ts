@@ -12,6 +12,7 @@ import {
   type KeyedRange,
   type RoundFocus,
 } from '@between-pages/collab';
+import { blankMarkers, markup, portable, type Markup, type Range } from '@between-pages/markup';
 import { keymap } from 'prosemirror-keymap';
 import type { Node } from 'prosemirror-model';
 import {
@@ -337,6 +338,14 @@ export function createEditorBinding(
     return { from: pos(Math.min(a, h)), to: pos(Math.max(a, h)), head: pos(h) };
   }
 
+  /** The formats of the text now, parsed again only near what changed (markdown-formatting D4). */
+  let formats: { text: string; result: Markup } | undefined;
+  function formatsOf(runs: readonly { text: string }[]): Markup {
+    const text = runs.map((run) => run.text).join('');
+    if (formats?.text !== text) formats = { text, result: markup(text, formats?.result) };
+    return formats.result;
+  }
+
   function decorationsOf(pmDoc: Node, selection?: Selection): DecorationSet {
     stateSelected =
       selection && !selection.empty
@@ -379,6 +388,8 @@ export function createEditorBinding(
     }
     const runs = authorRuns(doc, authors());
     if (roundKeys) marks.push(...roundDecorations(runs, roundKeys, pos));
+    // Effective markers are never unread or kept (markdown-formatting D9).
+    const markers = marked && !ownOnly ? formatsOf(runs).markers : [];
     let offset = 0;
     for (const run of runs) {
       const start = offset;
@@ -395,8 +406,10 @@ export function createEditorBinding(
         const from = start;
         const mark =
           (cls: string) =>
-          ([start, end]: [number, number]) =>
-            marks.push(Decoration.inline(pos(from + start), pos(from + end), { class: cls }));
+          ([start, end]: [number, number]) => {
+            for (const [a, b] of outside(from + start, from + end, markers))
+              marks.push(Decoration.inline(pos(a), pos(b), { class: cls }));
+          };
         gapsIn(clock, length, marked.seen.get(client)).forEach(mark('day-text-unread'));
         coveredIn(clock, length, marked.light.get(client)).forEach(mark('day-text-kept'));
       }
@@ -414,7 +427,17 @@ export function createEditorBinding(
   ): Decoration[] {
     const pending = keys.pending();
     const pieces = keyRuns(runs, keys.ranges(), (author) => (author === userId ? pending : null));
-    const rounds = numberRounds(pieces);
+    // Effective markers are numbered as spaces, so markers alone take no number
+    // (markdown-formatting D9).
+    const blank = blankMarkers(pieces.map((piece) => piece.text).join(''), formatsOf(runs).markers);
+    let blanked = 0;
+    const rounds = numberRounds(
+      pieces.map((piece) => {
+        const start = blanked;
+        blanked += piece.text.length;
+        return { ...piece, text: blank.slice(start, blanked) };
+      }),
+    );
     numbered = pieces.map((piece, i) => ({
       client: piece.client,
       clock: piece.clock,
@@ -624,7 +647,15 @@ export function createEditorBinding(
     }),
     attributes: { role: 'textbox', 'aria-multiline': 'true', style: 'white-space: pre-wrap' },
     // One `\n` between lines, as `Y.Text` holds them; ProseMirror would put an empty line.
-    clipboardTextSerializer: (slice) => slice.content.textBetween(0, slice.content.size, '\n'),
+    // Copy and drag give the selection as Markdown with its hard breaks (markdown-formatting D1).
+    clipboardTextSerializer: (_slice, view) => {
+      const { from, to } = view.state.selection;
+      return portable(
+        textOfDoc(view.state.doc),
+        indexOf(view.state.doc, from),
+        indexOf(view.state.doc, to),
+      );
+    },
     dispatchTransaction: dispatch,
     handleKeyDown: (_view, event) => {
       if (event.key === 'Escape' && (highlighted || hovered || held !== null)) {
@@ -1115,14 +1146,15 @@ export function createEditorBinding(
     },
     othersCharacters(from, to) {
       const runs: CharacterRun[] = [];
+      const all = authorRuns(doc, authors());
+      const { markers } = formatsOf(all);
       let offset = 0;
-      for (const run of authorRuns(doc, authors())) {
+      for (const run of all) {
         const start = offset;
         offset += run.text.length;
         if (run.author === userId || offset <= from || start >= to) continue;
-        const skip = Math.max(0, from - start);
-        const length = Math.min(offset, to) - start - skip;
-        runs.push({ client: run.client, clock: run.clock + skip, length, index: start + skip });
+        for (const [a, b] of outside(Math.max(from, start), Math.min(offset, to), markers))
+          runs.push({ client: run.client, clock: run.clock + a - start, length: b - a, index: a });
       }
       return runs;
     },
@@ -1277,6 +1309,20 @@ function gapsIn(clock: number, length: number, ranges: readonly ClockRange[] = [
   }
   if (at < end) gaps.push([at - clock, end - clock]);
   return gaps;
+}
+
+/** The parts of text indexes `[from, to)` outside every range of `ranges`, sorted and disjoint. */
+function outside(from: number, to: number, ranges: readonly Range[]): [number, number][] {
+  const parts: [number, number][] = [];
+  let at = from;
+  for (const range of ranges) {
+    if (range.to <= at) continue;
+    if (range.from >= to) break;
+    if (range.from > at) parts.push([at, range.from]);
+    at = range.to;
+  }
+  if (at < to) parts.push([at, to]);
+  return parts;
 }
 
 function read(doc: Node) {

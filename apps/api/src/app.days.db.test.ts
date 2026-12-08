@@ -300,6 +300,33 @@ describe.runIf(testDatabaseUrl)('the day list', () => {
     expect(await pageUnread(a, diaryId)).toEqual([]);
   });
 
+  it('[adr:markdown-formatting#7] counts no effective marker as unread and leaves markers out of the excerpt', async () => {
+    const { a, b } = await pair();
+    const diaryId = await ownDiary(a);
+    const writer = await write(a, diaryId, (t) => t.insert(0, '很想你'));
+    await settle(diaryId);
+    await report(b, diaryId, [{ clientId: writer, from: 0, to: 3 }]);
+    expect((await day(b)).partner).toMatchObject({ unread: false, excerpt: '很想你' });
+
+    // A makes their own words bold: four new characters, all markers, nothing new to read.
+    await write(a, diaryId, (t) =>
+      t.doc!.transact(() => {
+        t.insert(3, '**');
+        t.insert(0, '**');
+      }),
+    );
+    await settle(diaryId);
+    expect((await day(b)).partner).toMatchObject({ unread: false, excerpt: '很想你' });
+    expect((await day(b)).partner!.hasText).toBe(true);
+    const own = routes.diaries.response.parse((await get(a, routes.diaries.path)).json());
+    expect(own.diaries[0]!.excerpt).toBe('很想你');
+
+    // A marker that is not effective is a character like any other.
+    await write(a, diaryId, (t) => t.insert(t.length, ' *'));
+    await settle(diaryId);
+    expect((await day(b)).partner).toMatchObject({ unread: true, excerpt: '很想你 *' });
+  });
+
   it('[adr:unread-and-day-page#4] [adr:unread-and-day-page#12] counts a frozen share at once, and private text after the stop never shows', async () => {
     const { a, b, saveRange } = await pair();
     const diaryId = await ownDiary(a);

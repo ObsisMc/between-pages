@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReadRange, RoundRange } from '@between-pages/contracts';
 import { callApi } from '../api/client.ts';
-import { DayText, decodeText, visibleOthers, type Clip, type TextRun } from '../day-text/index.ts';
+import {
+  DayText,
+  decodeText,
+  formatsOf,
+  visibleOthers,
+  type Clip,
+  type TextRun,
+} from '../day-text/index.ts';
 import {
   createReadTracker,
   keptSpans,
   unreadSpans,
+  withoutPassages,
   type ReadMarks,
 } from '../read-tracker/index.ts';
 import { needsText, type DiaryRef, type LoadedVersion, type Side } from './model.ts';
@@ -112,9 +120,15 @@ export function FeedDiary({
     return () => tracker.stop();
   }, [loaded, diaryId, marks]);
 
-  const others = text?.runs
-    .filter((run) => run.author !== readerId)
-    .map((run) => ({ ...run, length: run.text.length }));
+  // The other person’s characters but their effective markers, never shown (markdown-formatting D9).
+  const others =
+    text &&
+    withoutPassages(
+      text.runs
+        .filter((run) => run.author !== readerId)
+        .map((run) => ({ ...run, length: run.text.length })),
+      formatsOf(text.runs).markers,
+    );
   const unread = others && read ? unreadSpans(others, read) : undefined;
   const anyUnread = unread && unread.length > 0;
   useEffect(() => {

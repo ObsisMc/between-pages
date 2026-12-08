@@ -1,6 +1,15 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { keyRuns, numberRounds, tucksRoundNumber, type KeyedRange } from '@between-pages/collab';
+import { blankMarkers, type Markup } from '@between-pages/markup';
 import type { TextRun } from './decode.ts';
+import {
+  copyAsMarkdown,
+  formatCuts,
+  formatsOf,
+  LineMarker,
+  lineLook,
+  shownLines,
+} from './lines.tsx';
 import { MarginBars } from './margin-bars.tsx';
 import { roundClass, useRoundFocus } from './round-focus.ts';
 import { RoundStepLabel } from './RoundStepLabel.tsx';
@@ -20,15 +29,25 @@ const MARK_CLASS: Record<Mark, string> = { unread: 'day-text-unread', kept: 'day
 
 /**
  * The writing rounds of a text (text-round-numbers D3), by the same `numberRounds` as the
- * editor and the server: where each passage's number goes (the text index it follows → the
- * number) and the characters of each displayed round, in text order.
+ * editor and the server, with the effective Markdown markers taken as spaces
+ * (markdown-formatting D9): where each passage's number goes (the text index it follows →
+ * the number) and the characters of each displayed round, in text order.
  */
 export function roundLayout(
   runs: readonly TextRun[],
   rounds: readonly KeyedRange[],
+  formats: Markup = formatsOf(runs),
 ): { numbers: Map<number, number>; spans: RoundSpan[] } {
   const pieces = keyRuns(runs, rounds);
-  const numbered = numberRounds(pieces);
+  const blank = blankMarkers(pieces.map((piece) => piece.text).join(''), formats.markers);
+  let offset = 0;
+  const numbered = numberRounds(
+    pieces.map((piece) => {
+      const start = offset;
+      offset += piece.text.length;
+      return { ...piece, text: blank.slice(start, offset) };
+    }),
+  );
   const numbers = new Map<number, number>();
   const spans: RoundSpan[] = [];
   let index = 0;
@@ -48,9 +67,9 @@ const roundAtIndex = (spans: readonly RoundSpan[], index: number): number | null
   spans.find((span) => span.from <= index && index < span.to)?.round ?? null;
 
 /**
- * The runs cut where marked passages start and end, so each piece is wholly one kind, and
- * at each round number and round boundary, so one piece ends where a number goes and holds
- * one round.
+ * The runs cut where marked passages start and end, so each piece is wholly one kind, at
+ * each round number and round boundary, so one piece ends where a number goes and holds
+ * one round, and at the `formatCuts`, so each lies in one line and one set of formats.
  */
 function segmentsOf(
   runs: readonly TextRun[],
@@ -86,7 +105,9 @@ const markedOf = (unread: readonly Passage[], kept: readonly Passage[]): Marked[
   ].sort((a, b) => a.from - b.from);
 
 /**
- * One diary's text, read-only, each author's characters in their color (EDIT-13) and the
+ * One diary's text, read-only, in its Markdown formats (markdown-formatting D8: one block
+ * per line, effective markers not drawn, copied as Markdown), each author's characters in
+ * their color (EDIT-13) and the
  * reader's unread passages marked (unread-and-day-page D2, the in-diary rule), and the
  * passages read during this visit marked light (`kept`, read-marks-until-leaving D1). Both
  * are `<mark>` pieces, so a piece read while it is shown stays the same element and keeps
@@ -124,15 +145,21 @@ export function DayText({
   onRoundStep?: (() => void) | undefined;
   onRoundCount?: ((count: number) => void) | undefined;
 }) {
+  const formats = formatsOf(runs);
+  const text = useMemo(() => runs.map((run) => run.text).join(''), [runs]);
   const { numbers, spans } = useMemo(
-    () => (rounds ? roundLayout(runs, rounds) : NO_ROUNDS),
-    [runs, rounds],
+    () => (rounds ? roundLayout(runs, rounds, formats) : NO_ROUNDS),
+    [runs, rounds, formats],
   );
   // The numbers of the first render come with the text; later ones fade in (D6).
   const [initial] = useState(numbers);
-  const cuts = [...new Set([...numbers.keys(), ...spans.flatMap((s) => [s.from, s.to])])].sort(
-    (a, b) => a - b,
-  );
+  const cuts = [
+    ...new Set([
+      ...numbers.keys(),
+      ...spans.flatMap((s) => [s.from, s.to]),
+      ...formatCuts(formats),
+    ]),
+  ].sort((a, b) => a - b);
   const own = useRef<HTMLDivElement | null>(null);
   const root = rootRef ?? own;
   const { focus, label, handlers } = useRoundFocus(root, onRoundStep);
@@ -142,46 +169,70 @@ export function DayText({
     <>
       <RoundStepLabel label={label} />
       <MarginBars />
-      <div className="day-text" ref={root} {...handlers}>
-        {segmentsOf(runs, markedOf(unread, kept), cuts).map(({ run, from, to, mark }) => {
-          const Piece = mark ? 'mark' : 'span';
-          const number = numbers.get(to);
-          const round = roundAtIndex(spans, from);
+      <div
+        className="day-text"
+        ref={root}
+        onCopy={copyAsMarkdown(text, formats.markers)}
+        {...handlers}
+      >
+        {shownLines(formats, segmentsOf(runs, markedOf(unread, kept), cuts)).map((line, i) => {
+          const look = lineLook(line.block);
           return (
-            <Fragment key={from}>
-              <Piece
-                className={[
-                  authorClass(run.author),
-                  mark ? MARK_CLASS[mark] : '',
-                  roundClass(round, focus),
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                data-client={run.client}
-                data-clock={run.clock + from - run.index}
-                data-other={run.author === readerId ? undefined : ''}
-                data-round={round ?? undefined}
-              >
-                {run.text.slice(from - run.index, to - run.index)}
-              </Piece>
-              {number !== undefined && (
-                <sup
-                  key={`${to}:${number}`}
-                  className={[
-                    'round-mark',
-                    initial.get(to) !== number && 'round-mark-enter',
-                    tucksRoundNumber(run.text[to - run.index - 1]) && 'round-mark-tucked',
-                    roundClass(number, focus) && 'round-mark-shown',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  role="img"
-                  aria-label={`第 ${number} 轮`}
-                >
-                  {number}
-                </sup>
-              )}
-            </Fragment>
+            <div key={i} className={look.className} style={look.style}>
+              <LineMarker block={line.block} />
+              {line.pieces.map(({ piece: { run, from, to, mark }, hidden, classes, href }) => {
+                const Piece = mark ? 'mark' : 'span';
+                const number = numbers.get(to);
+                const round = roundAtIndex(spans, from);
+                const shown = (
+                  <Piece
+                    className={[
+                      authorClass(run.author),
+                      classes,
+                      mark ? MARK_CLASS[mark] : '',
+                      roundClass(round, focus),
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    data-from={from}
+                    data-client={run.client}
+                    data-clock={run.clock + from - run.index}
+                    data-other={run.author === readerId ? undefined : ''}
+                    data-round={round ?? undefined}
+                  >
+                    {run.text.slice(from - run.index, to - run.index)}
+                  </Piece>
+                );
+                return (
+                  <Fragment key={from}>
+                    {hidden ? null : href ? (
+                      <a href={href} target="_blank" rel="noopener noreferrer">
+                        {shown}
+                      </a>
+                    ) : (
+                      shown
+                    )}
+                    {number !== undefined && (
+                      <sup
+                        key={`${to}:${number}`}
+                        className={[
+                          'round-mark',
+                          initial.get(to) !== number && 'round-mark-enter',
+                          tucksRoundNumber(run.text[to - run.index - 1]) && 'round-mark-tucked',
+                          roundClass(number, focus) && 'round-mark-shown',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        role="img"
+                        aria-label={`第 ${number} 轮`}
+                      >
+                        {number}
+                      </sup>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </div>
           );
         })}
       </div>

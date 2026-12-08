@@ -90,7 +90,8 @@ async function typeAtEnd(page: Page, editor: Locator, text: string) {
  * returns once that event has passed; a key pressed before it acts at the old caret. An
  * update in between (a round key arriving, a caret) makes ProseMirror write its old
  * selection back over the new one; the event then sees the old caret, and the caret is
- * placed again, so only an event that sees it where it was put counts.
+ * placed again, so only an event that sees it where it was put counts. A caret the click
+ * already put there needs no event.
  */
 async function caretAfter(editor: Locator, text: string) {
   await editor.click();
@@ -120,20 +121,25 @@ async function caretAfter(editor: Locator, text: string) {
           range.setEnd(node, offset);
           return range.toString().length;
         };
-        const changed = () => {
+        const there = () => {
           const at = target();
           const selection = getSelection()!;
-          if (
-            !at ||
-            !selection.isCollapsed ||
-            !selection.anchorNode ||
-            !root.contains(selection.anchorNode) ||
-            before(selection.anchorNode, selection.anchorOffset) !== before(at.node, at.offset)
-          )
-            return place();
+          return (
+            !!at &&
+            selection.isCollapsed &&
+            !!selection.anchorNode &&
+            root.contains(selection.anchorNode) &&
+            before(selection.anchorNode, selection.anchorOffset) === before(at.node, at.offset)
+          );
+        };
+        const changed = () => {
+          if (!there()) return place();
           document.removeEventListener('selectionchange', changed);
           resolve();
         };
+        // The click may already have put it there: placing it again changes nothing, so no
+        // event would come, and none is pending.
+        if (there()) return resolve();
         document.addEventListener('selectionchange', changed);
         place();
       }),
@@ -454,9 +460,10 @@ test('[adr:text-round-numbers#1] [adr:text-round-numbers#10] [adr:rest-then-whee
   // once it has, the selection looks at every round and all five numbers show.
   await expect(mine(a).locator('.round-mark-shown')).toHaveCount(5);
   await a.keyboard.press('ControlOrMeta+c');
+  // As Markdown, the paragraph's line break a hard break (markdown-formatting D1).
   await expect(a.locator('body')).toHaveAttribute(
     'data-copied',
-    '早上去公园（又去了一次）散步，风很大。抱抱！\n晚上又补了一段。',
+    '早上去公园（又去了一次）散步，风很大。抱抱！  \n晚上又补了一段。',
   );
 });
 

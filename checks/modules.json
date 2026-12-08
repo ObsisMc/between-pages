@@ -1,1 +1,9 @@
-["apps/api", "apps/web", "ops/deploy", "packages/collab", "packages/contracts", "packages/time"]
+[
+  "apps/api",
+  "apps/web",
+  "ops/deploy",
+  "packages/collab",
+  "packages/contracts",
+  "packages/markup",
+  "packages/time"
+]
