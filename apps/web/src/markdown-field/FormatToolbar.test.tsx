@@ -16,9 +16,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const keyboard = (height: number) =>
+/** A keyboard `height` high, the visible part panned `panned` down the window. */
+const keyboard = (height: number, panned = 0) =>
   act(() => {
     viewport.height = window.innerHeight - height;
+    viewport.offsetTop = panned;
     viewport.dispatchEvent(new Event('resize'));
   });
 
@@ -33,6 +35,9 @@ describe('FormatToolbar (phone-toolbar-on-demand)', () => {
     keyboard(300);
     expect(fold()).not.toBeNull();
     expect(bar()).toBeNull();
+    // Scrolled with the keyboard up, iOS pans the visible part to the window's bottom.
+    keyboard(300, 300);
+    expect(fold()?.parentElement?.style.bottom).toBe('8px');
     keyboard(0);
     expect(fold()).toBeNull();
   });
@@ -66,5 +71,27 @@ describe('FormatToolbar (phone-toolbar-on-demand)', () => {
     expect(bar()).not.toBeNull();
     expect(screen.queryByRole('button', { name: '收起' })).toBeNull();
     expect(screen.getByRole('button', { name: '键盘' })).not.toBeNull();
+  });
+
+  // Last: a tap keeps the clicks that follow it within a second from acting.
+  it('[adr:phone-toolbar-on-demand#2] acts once on a tap, without the browser moving the focus', () => {
+    localStorage.setItem('between-pages:format-toolbar-open', '1');
+    const onFormat = vi.fn();
+    render(<FormatToolbar onFormat={onFormat} emoji={{ open: false, toggle() {} }} />);
+    keyboard(300);
+    const buttons = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    // 收起 sits where 「Aa」 was, at the right end.
+    expect(buttons).toEqual(['粗体', '斜体', '列表', '任务', '引用', '表情', '收起']);
+    const bold = screen.getByRole('button', { name: '粗体' });
+    const point = { clientX: 20, clientY: 400 };
+    fireEvent.touchStart(bold, { touches: [point] });
+    expect(fireEvent.touchEnd(bold, { changedTouches: [point] })).toBe(false);
+    // When the touchend could not be cancelled, the tap's own click follows it.
+    fireEvent.click(bold);
+    expect(onFormat).toHaveBeenCalledTimes(1);
+    // A finger that moved was a scroll, not a tap.
+    fireEvent.touchStart(bold, { touches: [point] });
+    fireEvent.touchEnd(bold, { changedTouches: [{ clientX: 20, clientY: 440 }] });
+    expect(onFormat).toHaveBeenCalledTimes(1);
   });
 });

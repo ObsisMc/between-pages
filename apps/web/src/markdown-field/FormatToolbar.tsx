@@ -3,8 +3,9 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type PointerEvent,
+  type MouseEvent,
   type RefObject,
+  type TouchEvent,
 } from 'react';
 import { Bold, ChevronDown, Italic, Keyboard, List, ListTodo, Quote, Smile } from 'lucide-react';
 import type { FormatAction } from '../editor-binding/index.ts';
@@ -28,7 +29,7 @@ export function useCoarsePointer(): boolean {
 // The keyboard's last height seen, which the emoji panel takes over (D11).
 let lastKeyboard = 0;
 const KEYBOARD_GUESS = 300;
-/** Less than this between the window's bottom and the visual viewport's is no keyboard. */
+/** The visual viewport less than this shorter than the window is no keyboard. */
 const KEYBOARD_MIN = 100;
 
 /** How high the emoji panel replacing the keyboard is: the keyboard's last height. */
@@ -36,16 +37,26 @@ export function keyboardHeight(): number {
   return lastKeyboard > KEYBOARD_MIN ? lastKeyboard : KEYBOARD_GUESS;
 }
 
-/** How far the on-screen keyboard reaches up from the window's bottom, by `visualViewport`. */
-function useKeyboardInset(): number {
-  const [inset, setInset] = useState(0);
+/**
+ * The on-screen keyboard, by `visualViewport`: `up` while it is shorter than the window by
+ * a keyboard, and `inset`, how far above the window's bottom the visible part ends, where
+ * the bar sits. Scrolled with the keyboard up, iOS pans the visible part down the window,
+ * so `inset` alone falls to 0 while the keyboard is still there.
+ */
+function useKeyboard(): { up: boolean; inset: number } {
+  const [keyboard, setKeyboard] = useState({ up: false, inset: 0 });
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
     const update = () => {
+      const height = window.innerHeight - viewport.height;
       const inset = Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height);
-      if (inset > KEYBOARD_MIN) lastKeyboard = inset;
-      setInset(inset);
+      if (height > KEYBOARD_MIN) lastKeyboard = height;
+      setKeyboard((old) =>
+        old.up === height > KEYBOARD_MIN && old.inset === inset
+          ? old
+          : { up: height > KEYBOARD_MIN, inset },
+      );
     };
     update();
     viewport.addEventListener('resize', update);
@@ -55,7 +66,7 @@ function useKeyboardInset(): number {
       viewport.removeEventListener('scroll', update);
     };
   }, []);
-  return inset;
+  return keyboard;
 }
 
 const BUTTONS: { label: string; action: FormatAction; Icon: typeof Bold }[] = [
@@ -65,6 +76,45 @@ const BUTTONS: { label: string; action: FormatAction; Icon: typeof Bold }[] = [
   { label: '任务', action: { block: { kind: 'task' } }, Icon: ListTodo },
   { label: '引用', action: { block: { kind: 'quote' } }, Icon: Quote },
 ];
+
+/** How long after a tap its own click may still arrive. */
+const TAP_CLICK_MS = 1000;
+let lastTap = -Infinity;
+let touchStart: { x: number; y: number } | null = null;
+
+/**
+ * A button's press that keeps the editor's focus, and with it the keyboard, and the
+ * selection: a finger's tap acts on `touchend`, cancelled so iOS neither moves the focus
+ * nor clicks (a cancelled `pointerdown` does not keep it there); when the `touchend` cannot
+ * be cancelled, the click that follows does not act again. A mouse acts on click, its
+ * press cancelled for the same focus.
+ */
+function press(action: () => void) {
+  const keep = (event: { preventDefault(): void }) => event.preventDefault();
+  return {
+    onPointerDown: keep,
+    onMouseDown: keep,
+    onTouchStart: (event: TouchEvent) => {
+      const point = event.touches[0];
+      touchStart =
+        point && event.touches.length === 1 ? { x: point.clientX, y: point.clientY } : null;
+    },
+    onTouchEnd: (event: TouchEvent) => {
+      const start = touchStart;
+      const point = event.changedTouches[0];
+      touchStart = null;
+      if (!start || !point || Math.hypot(point.clientX - start.x, point.clientY - start.y) > 10)
+        return;
+      if (event.cancelable) event.preventDefault();
+      lastTap = event.timeStamp;
+      action();
+    },
+    onClick: (event: MouseEvent) => {
+      if (event.timeStamp - lastTap < TAP_CLICK_MS) return;
+      action();
+    },
+  };
+}
 
 /** This device's choice to show the whole bar instead of 「Aa」 (phone-toolbar-on-demand D1). */
 const OPEN_KEY = 'between-pages:format-toolbar-open';
@@ -136,10 +186,11 @@ function useCaretAbove(element: RefObject<HTMLElement | null>, mode: string, ins
 /**
  * The phone's format bar (markdown-formatting D6, phone-toolbar-on-demand): only while the
  * keyboard is up or the emoji panel takes its place, nothing otherwise. Folded it is one
- * round 「Aa」 at the right; open, a bar with 收起, bold, italic, list, task, quote and, at
- * the right, emoji; which one this device remembers. With the emoji panel open the bar is
- * open, without 收起. Its buttons never take the focus, so the keyboard stays up and the
- * selection stays where it was; the caret's line is kept above it.
+ * round 「Aa」 at the right; open, a bar with bold, italic, list, task, quote and, at the
+ * right, emoji and 收起 where 「Aa」 was; which one this device remembers. With the emoji
+ * panel open the bar is open, without 收起. Its buttons never take the focus (`press`), so
+ * the keyboard stays up and the selection stays where it was; the caret's line is kept
+ * above it.
  */
 export function FormatToolbar({
   onFormat,
@@ -152,18 +203,17 @@ export function FormatToolbar({
   /** The emoji panel's toggle; `open` shows the keyboard button that brings the keyboard back. */
   emoji?: { open: boolean; toggle(): void; disabled?: boolean } | undefined;
 }) {
-  const inset = useKeyboardInset();
+  const { up, inset } = useKeyboard();
   const [chosen, setChosen] = useState(storedOpen);
   const shown = useRef<HTMLDivElement>(null);
   const panel = above !== null && above !== undefined;
-  const mode = panel ? 'panel' : inset <= KEYBOARD_MIN ? 'none' : chosen ? 'open' : 'folded';
+  const mode = panel ? 'panel' : !up ? 'none' : chosen ? 'open' : 'folded';
   useCaretAbove(shown, mode, inset);
   if (mode === 'none') return null;
   const choose = (open: boolean) => {
     setChosen(open);
     storeOpen(open);
   };
-  const keep = (event: PointerEvent) => event.preventDefault();
   const button = 'flex size-10 items-center justify-center rounded-lg text-ink active:bg-accent';
   if (mode === 'folded')
     return (
@@ -173,8 +223,7 @@ export function FormatToolbar({
           aria-label="格式"
           aria-expanded="false"
           className="flex size-9 items-center justify-center rounded-full border border-line bg-paper font-sans text-sm font-semibold text-ink shadow-md active:bg-accent"
-          onPointerDown={keep}
-          onClick={() => choose(true)}
+          {...press(() => choose(true))}
         >
           Aa
         </button>
@@ -188,28 +237,13 @@ export function FormatToolbar({
       className="format-toolbar fixed inset-x-0 z-50 flex items-center gap-1 border-t border-line bg-paper/95 px-2 py-1 font-sans backdrop-blur-sm"
       style={{ bottom: panel ? above : inset }}
     >
-      {!panel && (
-        <>
-          <button
-            type="button"
-            aria-label="收起"
-            className={button}
-            onPointerDown={keep}
-            onClick={() => choose(false)}
-          >
-            <ChevronDown aria-hidden="true" className="size-5" />
-          </button>
-          <span aria-hidden="true" className="mx-0.5 h-6 w-px bg-line" />
-        </>
-      )}
       {BUTTONS.map(({ label, action, Icon }) => (
         <button
           key={label}
           type="button"
           aria-label={label}
           className={button}
-          onPointerDown={keep}
-          onClick={() => onFormat(action)}
+          {...press(() => onFormat(action))}
         >
           <Icon aria-hidden="true" className="size-5" />
         </button>
@@ -220,8 +254,9 @@ export function FormatToolbar({
           aria-label={emoji.open ? '键盘' : '表情'}
           disabled={emoji.disabled}
           className={cn('ml-auto', button, 'disabled:opacity-40')}
-          onPointerDown={keep}
-          onClick={emoji.toggle}
+          {...press(() => {
+            if (!emoji.disabled) emoji.toggle();
+          })}
         >
           {emoji.open ? (
             <Keyboard aria-hidden="true" className="size-5" />
@@ -229,6 +264,19 @@ export function FormatToolbar({
             <Smile aria-hidden="true" className="size-5" />
           )}
         </button>
+      )}
+      {!panel && (
+        <>
+          <span aria-hidden="true" className={cn('mx-0.5 h-6 w-px bg-line', !emoji && 'ml-auto')} />
+          <button
+            type="button"
+            aria-label="收起"
+            className={button}
+            {...press(() => choose(false))}
+          >
+            <ChevronDown aria-hidden="true" className="size-5" />
+          </button>
+        </>
       )}
     </div>
   );
