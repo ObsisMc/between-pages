@@ -27,6 +27,8 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "date-fns": "4.4.0",
+    "emojibase-data": "18.0.0",
+    "frimousse": "0.4.0",
     "lucide-react": "1.59.0",
     "prosemirror-keymap": "1.2.3",
     "prosemirror-model": "1.25.12",

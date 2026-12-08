@@ -491,6 +491,55 @@
     opacity: 0.45;
   }
 
+  /* The emoji picker's cells (D11): the one under the mouse or the arrow keys is tinted. */
+  .emoji-cell {
+    display: flex;
+    width: 2.25rem;
+    height: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    font-size: 1.4rem;
+  }
+
+  .emoji-cell[data-active],
+  .emoji-cell:hover {
+    background-color: var(--color-accent);
+  }
+
+  /* A kaomoji is as wide as its text, one line, the emoji cells' height. */
+  .kaomoji-cell {
+    display: flex;
+    height: 2.25rem;
+    align-items: center;
+    border-radius: 0.5rem;
+    padding-inline: 0.5rem;
+    white-space: nowrap;
+    font-size: 0.875rem;
+  }
+
+  .kaomoji-cell:hover {
+    background-color: var(--color-accent);
+  }
+
+  /* The picker's category tabs; the one the list shows is tinted. */
+  .emoji-tab {
+    display: flex;
+    min-width: 1.75rem;
+    height: 1.75rem;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.375rem;
+    color: var(--color-ink-soft);
+  }
+
+  .emoji-tab:hover,
+  .emoji-tab[aria-pressed='true'] {
+    background-color: var(--color-accent);
+    color: var(--color-ink);
+  }
+
   /* A short Markdown text read as written (D11). */
   .markdown-text {
     white-space: pre-wrap;

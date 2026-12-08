@@ -12,6 +12,7 @@ import {
   type Command,
   type FormatAction,
 } from './keys.ts';
+import { caretRect, typingPlugins, type TypingOptions } from './typing.ts';
 import { docOf, indexOf, lengthOf, posOf, replaceText, textOfDoc } from './schema.ts';
 
 export type MarkdownEditorOptions = {
@@ -22,12 +23,16 @@ export type MarkdownEditorOptions = {
   /** Most `String.length` the value may reach, as an input's `maxLength`. */
   maxLength: number;
   placeholder?: string | undefined;
-};
+} & TypingOptions;
 
 export type MarkdownEditor = {
   view: EditorView;
   /** Runs a format command on the selection, as the diary editor's `format` (D6). */
   format(action: FormatAction): boolean;
+  /** Puts `text` at the selection; with `from`, replacing from index `from` (as the diary's). */
+  insert(text: string, from?: number): void;
+  /** The caret's box on screen. */
+  caretRect(): DOMRect;
   /** Replaces the whole value from outside (a form reset); the undo history starts again. */
   setText(text: string): void;
   destroy(): void;
@@ -46,7 +51,7 @@ const UNDO_DEPTH = 100;
  */
 export function createMarkdownEditor(
   place: HTMLElement,
-  { value, onChange, label, maxLength, placeholder }: MarkdownEditorOptions,
+  { value, onChange, label, maxLength, placeholder, ...typing }: MarkdownEditorOptions,
 ): MarkdownEditor {
   let formats: { text: string; result: Markup } | undefined;
   const formatsOf = (text: string): Markup => {
@@ -214,6 +219,7 @@ export function createMarkdownEditor(
       doc: docOf(text),
       plugins: [
         formatsPlugin({ formatsOf, frozen: () => view?.composing ?? false }),
+        ...typingPlugins(typing),
         new Plugin({
           // Past the cap only a composition can go: refusing it would break the IME.
           filterTransaction: (tr, state) =>
@@ -239,6 +245,19 @@ export function createMarkdownEditor(
   return {
     view,
     format: (action) => run(commandOf(action)),
+    insert(text, from) {
+      if (from !== undefined) {
+        const { doc, selection } = view.state;
+        const start = posOf(doc, from);
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.create(doc, start, Math.max(selection.to, start)),
+          ),
+        );
+      }
+      insert(text);
+    },
+    caretRect: () => caretRect(view),
     setText(text) {
       if (text === textOfDoc(view.state.doc)) return;
       view.updateState(stateOf(text));

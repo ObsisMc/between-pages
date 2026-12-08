@@ -1663,6 +1663,23 @@ describe('Markdown formats in the editor (markdown-formatting D2, D5 第二档)'
 });
 
 describe('Markdown formats while writing (markdown-formatting D5, D6, D7)', () => {
+  it('[adr:markdown-formatting#11] puts an emoji in place of its query as the user’s own text, never over the other person’s', () => {
+    const editor = alongsideBob();
+    editor.select(8);
+    expect(editor.binding.insert('🤗', 5)).toBe(true);
+    expect(editor.text()).toBe('今天很累，抱抱！');
+    expect(editor.refusals.length).toBeGreaterThan(0);
+    editor.select(5);
+    editor.binding.insert('😴', 3);
+    expect(editor.text()).toBe('今天很😴抱抱！');
+    editor.commit();
+    expect(editor.authors()).toEqual([
+      [ALICE, '今天很'],
+      [ALICE, '😴'],
+      [BOB, '抱抱！'],
+    ]);
+  });
+
   const texts = (editor: ReturnType<typeof setup>, selector: string) =>
     [...editor.view.dom.querySelectorAll(selector)].map((el) => el.textContent);
   const focus = (editor: ReturnType<typeof setup>, on = true) =>

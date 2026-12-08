@@ -18,14 +18,26 @@ export function useCoarsePointer(): boolean {
   );
 }
 
+// The keyboard's last height seen, which the emoji panel takes over (D11).
+let lastKeyboard = 0;
+const KEYBOARD_GUESS = 300;
+
+/** How high the emoji panel replacing the keyboard is: the keyboard's last height. */
+export function keyboardHeight(): number {
+  return lastKeyboard > 100 ? lastKeyboard : KEYBOARD_GUESS;
+}
+
 /** How far the on-screen keyboard reaches up from the window's bottom, by `visualViewport`. */
 function useKeyboardInset(): number {
   const [inset, setInset] = useState(0);
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
-    const update = () =>
-      setInset(Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height));
+    const update = () => {
+      const inset = Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height);
+      if (inset > 100) lastKeyboard = inset;
+      setInset(inset);
+    };
     update();
     viewport.addEventListener('resize', update);
     viewport.addEventListener('scroll', update);
@@ -53,8 +65,11 @@ const BUTTONS: { label: string; action: FormatAction; Icon: typeof Bold }[] = [
 export function FormatToolbar({
   onFormat,
   emoji,
+  above,
 }: {
   onFormat(action: FormatAction): void;
+  /** The emoji panel's height while it is open in the keyboard's place: the bar sits on it. */
+  above?: number | null | undefined;
   /** The emoji panel's toggle; `open` shows the keyboard button that brings the keyboard back. */
   emoji?: { open: boolean; toggle(): void; disabled?: boolean } | undefined;
 }) {
@@ -64,7 +79,7 @@ export function FormatToolbar({
       role="toolbar"
       aria-label="格式"
       className="format-toolbar fixed inset-x-0 z-50 flex items-center gap-1 border-t border-line bg-paper/95 px-2 py-1 font-sans backdrop-blur-sm"
-      style={{ bottom: inset }}
+      style={{ bottom: above ?? inset }}
     >
       {BUTTONS.map(({ label, action, Icon }) => (
         <button

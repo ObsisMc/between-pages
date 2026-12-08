@@ -1,10 +1,25 @@
-import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { ROUND_HOLD_MS } from '@between-pages/collab';
 import type { ResponseOf } from '@between-pages/contracts';
 import type { ReadMarks } from '../read-tracker/index.ts';
 import { RoundHint } from '../day-feed/index.ts';
 import { HistoryPanel, HistoryPreview, type HistoryPointView } from '../history/index.ts';
-import { FormatToolbar, useCoarsePointer } from '../markdown-field/index.ts';
+import { useEmojiCandidates } from '../emoji/index.ts';
+import {
+  FormatToolbar,
+  useCoarsePointer,
+  useEmojiEntry,
+  type EmojiTarget,
+} from '../markdown-field/index.ts';
 import { Button, cn } from '../ui/index.ts';
 import { DraftList } from './DraftList.tsx';
 import { useRoundSteps } from './round-steps.ts';
@@ -123,6 +138,17 @@ export function DiaryBlock({
   const [syncedAt, setSyncedAt] = useState<Date | null>(null);
   const lastState = useRef<DiaryState | null>(null);
   const steps = useRoundSteps(place, session);
+  const emojiTarget = useCallback((): EmojiTarget | null => session.current, []);
+  const entry = useEmojiEntry(
+    emojiTarget,
+    useCallback(() => session.current?.caretRect() ?? null, []),
+  );
+  const candidates = useEmojiCandidates((emoji, from) => session.current?.insert(emoji, from));
+  // The session is made once per diary and calls these; they reach the latest.
+  const emojiRef = useRef({ candidates, open: entry.open });
+  useLayoutEffect(() => {
+    emojiRef.current = { candidates, open: entry.open };
+  });
 
   useEffect(() => {
     if (!place.current) return;
@@ -148,6 +174,11 @@ export function DiaryBlock({
       },
       scroller: scrollBox?.current ?? undefined,
       marks,
+      typing: {
+        onCaretText: (caret) => emojiRef.current.candidates.caret(caret),
+        onKey: (event) => emojiRef.current.candidates.key(event),
+        onEmojiKey: () => emojiRef.current.open(),
+      },
       // A page that holds the position itself says so when the diary opens.
       ...(keepRef.current
         ? { keepPosition: (apply: () => void) => keepRef.current?.(apply) ?? apply() }
@@ -266,15 +297,17 @@ export function DiaryBlock({
               }
             : undefined
         }
-        // The picker comes with markdown-formatting 落地顺序 7.
-        emoji={writable && !coarse ? { open: () => undefined, disabled: true } : undefined}
+        emoji={writable && !coarse ? { open: entry.open } : undefined}
       />
-      {writable && editing && coarse && preview === null && (
+      {writable && (editing || entry.toolbar.open) && coarse && preview === null && (
         <FormatToolbar
           onFormat={(action) => session.current?.format(action)}
-          emoji={{ open: false, toggle: () => undefined, disabled: true }}
+          emoji={entry.toolbar}
+          above={entry.panelHeight}
         />
       )}
+      {writable && entry.element}
+      {candidates.list}
       {state?.closed && (
         <p className={noticeClass} role="status">
           {CLOSED_TEXT[state.closed]}
@@ -352,7 +385,10 @@ export function DiaryBlock({
           steps.left();
         }}
         onClick={lookAtClicked}
-        onFocus={() => setEditing(true)}
+        onFocus={() => {
+          setEditing(true);
+          entry.closePanel();
+        }}
         onBlur={() => setEditing(false)}
       />
       {open && preview === null && <RoundHint rounds={state.rounds} />}

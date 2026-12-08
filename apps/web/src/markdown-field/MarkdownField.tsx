@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Smile } from 'lucide-react';
 import { createMarkdownEditor, type MarkdownEditor } from '../editor-binding/index.ts';
+import { useEmojiCandidates } from '../emoji/index.ts';
 import { cn } from '../ui/index.ts';
+import { useEmojiEntry, type EmojiTarget } from './emoji-entry.tsx';
 import { FormatToolbar, useCoarsePointer } from './FormatToolbar.tsx';
 
 /**
@@ -27,20 +29,39 @@ export function MarkdownField({
 }) {
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<MarkdownEditor | null>(null);
-  const changed = useRef(onChange);
-  useLayoutEffect(() => {
-    changed.current = onChange;
-  });
+  const button = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const coarse = useCoarsePointer();
+  const target = useCallback(
+    (): EmojiTarget | null =>
+      editor.current && {
+        insert: (emoji) => editor.current?.insert(emoji),
+        focus: () => editor.current?.view.focus(),
+        blur: () => (editor.current?.view.dom as HTMLElement | undefined)?.blur(),
+      },
+    [],
+  );
+  const entry = useEmojiEntry(
+    target,
+    useCallback(() => button.current?.getBoundingClientRect() ?? null, []),
+  );
+  const candidates = useEmojiCandidates((emoji, from) => editor.current?.insert(emoji, from));
+  // The editor is made once and calls these; they reach the latest props and state.
+  const latest = useRef({ onChange, open: entry.open, candidates });
+  useLayoutEffect(() => {
+    latest.current = { onChange, open: entry.open, candidates };
+  });
 
   useEffect(() => {
     const created = createMarkdownEditor(place.current!, {
       value,
-      onChange: (text) => changed.current(text),
+      onChange: (text) => latest.current.onChange(text),
       label,
       maxLength,
       placeholder,
+      onCaretText: (caret) => latest.current.candidates.caret(caret),
+      onKey: (event) => latest.current.candidates.key(event),
+      onEmojiKey: () => latest.current.open(),
     });
     editor.current = created;
     return () => {
@@ -59,26 +80,33 @@ export function MarkdownField({
       <span onClick={() => editor.current?.view.focus()}>{label}</span>
       <div
         className="markdown-field relative w-full min-w-0 rounded-xl border border-input bg-background px-3 py-2 pr-10 font-sans text-base leading-relaxed text-foreground focus-within:ring-2 focus-within:ring-ring"
-        onFocus={() => setEditing(true)}
+        onFocus={() => {
+          setEditing(true);
+          entry.closePanel();
+        }}
         onBlur={() => setEditing(false)}
       >
         <div ref={place} />
-        {/* Disabled until the emoji picker lands (markdown-formatting 落地顺序 7). */}
         <button
+          ref={button}
           type="button"
-          aria-label="表情"
-          disabled
-          className="absolute right-2 bottom-2 flex size-7 items-center justify-center rounded-md text-ink-soft disabled:opacity-40"
+          aria-label="插入表情"
+          title="插入表情（⌘⇧E）"
+          className="absolute right-2 bottom-2 flex size-7 items-center justify-center rounded-md text-ink-soft hover:bg-accent"
           onPointerDown={(event) => event.preventDefault()}
+          onClick={coarse ? entry.toolbar.toggle : entry.open}
         >
           <Smile aria-hidden="true" className="size-4" />
         </button>
-        {editing && coarse && (
+        {(editing || entry.toolbar.open) && coarse && (
           <FormatToolbar
             onFormat={(action) => editor.current?.format(action)}
-            emoji={{ open: false, toggle: () => undefined, disabled: true }}
+            emoji={entry.toolbar}
+            above={entry.panelHeight}
           />
         )}
+        {entry.element}
+        {candidates.list}
       </div>
     </div>
   );

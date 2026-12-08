@@ -19,3 +19,4 @@ export {
   type MarkdownEditorOptions,
 } from './markdown-editor.ts';
 export type { EditIntent } from './intent.ts';
+export type { CaretText, TypingOptions } from './typing.ts';
