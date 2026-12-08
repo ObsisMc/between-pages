@@ -1610,3 +1610,51 @@ describe('Markdown markers (markdown-formatting D1, D9)', () => {
     expect(editor.text().split('\n').slice(-3)).toEqual(['甲', '乙\\\\', '丙']);
   });
 });
+
+describe('Markdown formats in the editor (markdown-formatting D2, D5 第二档)', () => {
+  const lines = (editor: ReturnType<typeof setup>) =>
+    [...editor.view.dom.children].map((line) => ({
+      text: line.textContent,
+      className: line.className,
+      lead: (line as HTMLElement).style.getPropertyValue('--md-lead'),
+    }));
+  const texts = (editor: ReturnType<typeof setup>, selector: string) =>
+    [...editor.view.dom.querySelectorAll(selector)].map((el) => el.textContent);
+
+  it('[adr:markdown-formatting#6] styles each line by its block format and keeps every character', () => {
+    const editor = setup();
+    editor.paste('**粗**的\n# 标题\n> 引用\n  - 嵌套\n1. 一\n   续');
+    expect(editor.text()).toBe('**粗**的\n# 标题\n> 引用\n  - 嵌套\n1. 一\n   续');
+    expect(lines(editor)).toEqual([
+      { text: '**粗**的', className: 'editor-line', lead: '' },
+      { text: '# 标题', className: 'editor-line md-line md-heading md-h1', lead: '2' },
+      { text: '> 引用', className: 'editor-line md-line md-quote md-quoted', lead: '2' },
+      { text: '  - 嵌套', className: 'editor-line md-line md-bullet md-item', lead: '4' },
+      { text: '1. 一', className: 'editor-line md-line md-ordered md-item', lead: '3' },
+      // A list item's later line hangs as far as its indentation, under the item's text.
+      { text: '   续', className: 'editor-line md-line md-ordered md-continued', lead: '3' },
+    ]);
+    // Every effective marker stays in the text, shown lighter; the leading ones hang.
+    expect(texts(editor, '.md-mark')).toEqual(['**', '**', '# ', '> ', '  - ', '1. ', '   ']);
+    expect(texts(editor, '.md-lead')).toEqual(['# ', '> ', '  - ', '1. ', '   ']);
+    expect(texts(editor, '.md-strong').join('')).toBe('**粗**');
+    expect(texts(editor, '.md-quote-text').join('')).toBe('> 引用');
+  });
+
+  it('[adr:markdown-formatting#8] keeps the drawn formats while an IME composes, then draws them again', async () => {
+    const editor = setup();
+    editor.type('**粗');
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    const { view } = editor;
+    view.dispatch(view.state.tr.insertText('*'));
+    view.dispatch(view.state.tr.insertText('**', 4, 5));
+    expect(editor.text()).toBe('**粗**');
+    expect(texts(editor, '.md-strong')).toEqual([]);
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve));
+    editor.commit();
+
+    expect(editor.serverText()).toBe('**粗**');
+    expect(texts(editor, '.md-strong').join('')).toBe('**粗**');
+  });
+});

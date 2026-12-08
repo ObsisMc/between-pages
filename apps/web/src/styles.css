@@ -451,6 +451,23 @@
   :where(.day-text, .history-text) a {
     color: inherit;
   }
+
+  /* The editor shows every marker (第二档): the line's leading markers hang in its padding,
+     a monospace face `--md-mono` em wide per character (measured by the editor), so wrapped
+     lines and nested items line up under the text; the other markers are only lighter. */
+  .ProseMirror .md-line {
+    --md-hang: calc(var(--md-lead, 0) * var(--md-mono, 0.6) * 1em);
+    padding-left: calc(var(--md-quote, 0) * var(--md-bar) + var(--md-hang));
+    text-indent: calc(-1 * var(--md-hang));
+  }
+
+  .md-lead {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  .md-mark {
+    opacity: 0.45;
+  }
 }
 
 /* A quiet scrollbar for the boxes that scroll inside a page (the diary page's index, feed
