@@ -100,7 +100,7 @@ markdown-formatting D5 规定光标所在行露出行首标记，`- [ ] ` 也露
 
 ## 验证
 
-- 实现（叠在 #154 上的 #155，未合并）：4f7560e 行首标记始终隐藏、行样式画圆点编号勾选框横线、空块的例外、D3 的光标修正、行首退格去掉标题；4fd8039 iPhone 上一次 Enter 只换一行（ProseMirror 在 iOS 上补发的 Enter 不再换第二次）；4ea5d92 手机上点一次勾选框只勾一次；c16e9b4 引用里 Enter 续引用、空引用行上 Enter 结束一层；与本 ADR 改为"已实现"同一次提交的 `【】`、`》` 中文转换（`commands.ts` 的 `convertLead`，经 `keys.ts` 的 `typedLeads` 用于日记与 `MarkdownField`）。
+- 实现（叠在 #154 上的 #155，2026-12-08 合并进 main）：4f7560e 行首标记始终隐藏、行样式画圆点编号勾选框横线、空块的例外、D3 的光标修正、行首退格去掉标题；4fd8039 iPhone 上一次 Enter 只换一行（ProseMirror 在 iOS 上补发的 Enter 不再换第二次）；4ea5d92 手机上点一次勾选框只勾一次；c16e9b4 引用里 Enter 续引用、空引用行上 Enter 结束一层；与本 ADR 改为"已实现"同一次提交的 `【】`、`》` 中文转换（`commands.ts` 的 `convertLead`，经 `keys.ts` 的 `typedLeads` 用于日记与 `MarkdownField`）。
 - 测试：不变量 1–4、6 在 `apps/web/src/editor-binding/binding.test.ts`；5 在 `commands.test.ts`（退格、Enter、中文转换与对方的字）与 `markdown-editor.test.ts`；e2e（Chromium、WebKit）在 `e2e/markdown-editor.spec.ts`：1、3 的光标与 Chromium 输入法组字，4 的电脑点击与手机点按勾选框，5 的中文转换，iPhone 一次 Enter。
 - Ray 2026-12-07 至 12-08 在开发环境的 iPhone PWA 与电脑上验收：块级标记隐藏、勾选框、引用里 Enter、中文输入。`【】`、`》` 的转换在这之后才实现，只经过自动测试。
 
