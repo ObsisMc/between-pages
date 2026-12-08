@@ -10,8 +10,31 @@
   outline: none;
 }
 
-/* A mark for the eye only on "已保存到服务器": the status text alone is what is announced. */
-.save-status.calm::before {
-  content: '✓ ';
-  content: '✓ ' / '';
+/* markdown-formatting D12: on a computer the info line stays at the top of what scrolls the
+   diary (the day's box, or the page under the site header, `--diary-info-top`) until the
+   whole diary has gone by; the next diary's line pushes it away, as each sticks inside its
+   own block. The round label sits below it. A phone keeps it in place: its bar is above the
+   keyboard. */
+@media (hover: hover) and (pointer: fine) {
+  .diary-info {
+    position: sticky;
+    top: var(--diary-info-top, 0);
+    z-index: 15;
+    border-bottom: 1px solid var(--line);
+    background-color: var(--paper);
+  }
+
+  /* What scrolls a diary leaves the line's height free at its top, so the caret and
+     anything scrolled into view are never under it. */
+  .day-scroll:has(.diary-info) {
+    scroll-padding-top: 3rem;
+  }
+
+  html:has(.diary-info) {
+    scroll-padding-top: calc(var(--site-header) + 3rem);
+  }
+
+  .diary-info ~ .round-step-anchor {
+    top: calc(var(--round-step-top, 0.5rem) + 2.75rem);
+  }
 }

@@ -1625,6 +1625,9 @@ describe('Markdown formats in the editor (markdown-formatting D2, D5 第二档)'
     const editor = setup();
     editor.paste('**粗**的\n# 标题\n> 引用\n  - 嵌套\n1. 一\n   续');
     expect(editor.text()).toBe('**粗**的\n# 标题\n> 引用\n  - 嵌套\n1. 一\n   续');
+    // A selection over every line shows every marker (D5).
+    editor.view.dom.dispatchEvent(new FocusEvent('focus'));
+    editor.select(0, editor.text().length);
     expect(lines(editor)).toEqual([
       { text: '**粗**的', className: 'editor-line', lead: '' },
       { text: '# 标题', className: 'editor-line md-line md-heading md-h1', lead: '2' },
@@ -1656,5 +1659,116 @@ describe('Markdown formats in the editor (markdown-formatting D2, D5 第二档)'
 
     expect(editor.serverText()).toBe('**粗**');
     expect(texts(editor, '.md-strong').join('')).toBe('**粗**');
+  });
+});
+
+describe('Markdown formats while writing (markdown-formatting D5, D6, D7)', () => {
+  const texts = (editor: ReturnType<typeof setup>, selector: string) =>
+    [...editor.view.dom.querySelectorAll(selector)].map((el) => el.textContent);
+  const focus = (editor: ReturnType<typeof setup>, on = true) =>
+    editor.view.dom.dispatchEvent(new FocusEvent(on ? 'focus' : 'blur'));
+
+  it('[adr:markdown-formatting#5] shows the markers the caret touches and hides the others', () => {
+    const editor = setup();
+    editor.paste('今天**很想你**呀\n- 一项');
+    focus(editor);
+    editor.select(0);
+    expect(texts(editor, '.md-hidden')).toEqual(['**', '**', '- ']);
+    expect(texts(editor, '.md-marker')).toEqual(['•']);
+    // Touching the bold's end shows its markers; the list line stays as read.
+    editor.select(2);
+    expect(texts(editor, '.md-mark')).toEqual(['**', '**']);
+    expect(texts(editor, '.md-hidden')).toEqual(['- ']);
+    // On the list line its marker shows, hanging, and no bullet is drawn.
+    editor.select(14);
+    expect(texts(editor, '.md-lead')).toEqual(['- ']);
+    expect(texts(editor, '.md-marker')).toEqual([]);
+    // Without the focus every marker hides; the text never changes.
+    focus(editor, false);
+    expect(texts(editor, '.md-hidden')).toEqual(['**', '**', '- ']);
+    expect(editor.text()).toBe('今天**很想你**呀\n- 一项');
+  });
+
+  it('[adr:markdown-formatting#14] draws no box on the line the caret is on', () => {
+    const editor = setup();
+    editor.paste('- [ ] 买花\n下');
+    focus(editor);
+    editor.select(editor.text().length);
+    expect(editor.view.dom.querySelectorAll('.md-box')).toHaveLength(1);
+    editor.select(3);
+    expect(editor.view.dom.querySelectorAll('.md-box')).toHaveLength(0);
+    expect(texts(editor, '.md-lead')).toEqual(['- [ ] ']);
+  });
+
+  it("[adr:markdown-formatting#10] a box checks the own task and refuses the other person's", () => {
+    const editor = setup();
+    editor.paste('- [ ] 买花\n');
+    editor.commit();
+    editor.view.dom.querySelector<HTMLInputElement>('.md-box')!.click();
+    editor.commit();
+    expect(editor.serverText()).toBe('- [x] 买花\n');
+    expect(editor.view.dom.querySelector<HTMLInputElement>('.md-box')!.checked).toBe(true);
+
+    editor.bob((text) => text.insert(text.length, '- [ ] 看海'));
+    const sent = editor.operations.length;
+    editor.view.dom.querySelectorAll<HTMLInputElement>('.md-box')[1]!.click();
+    expect(editor.refusals).toEqual(['FOREIGN_TASK']);
+    expect(editor.operations).toHaveLength(sent);
+    expect(editor.text()).toBe('- [x] 买花\n- [ ] 看海');
+  });
+
+  it("[adr:markdown-formatting#4] adds own markers around the other person's words, never deletes theirs", () => {
+    const editor = alongsideBob();
+    editor.select(5, 8);
+    expect(editor.binding.format({ inline: 'strong' })).toBe(true);
+    editor.commit();
+    expect(editor.serverText()).toBe('今天很累，**抱抱！**');
+    expect(editor.authors()).toEqual([
+      [ALICE, '今天很累，'],
+      [ALICE, '**'],
+      [BOB, '抱抱！'],
+      [ALICE, '**'],
+    ]);
+
+    editor.bob((text) =>
+      text.doc!.transact(() => {
+        text.insert(text.length, '~~');
+        text.insert(0, '~~');
+      }),
+    );
+    editor.select(4);
+    const sent = editor.operations.length;
+    expect(editor.binding.format({ inline: 'strikethrough' })).toBe(true);
+    expect(editor.refusals).toEqual(['FOREIGN_FORMAT']);
+    expect(editor.operations).toHaveLength(sent);
+  });
+
+  it('[adr:markdown-formatting#8] keeps which markers show while an IME composes', () => {
+    const editor = setup();
+    editor.paste('**很想你**');
+    focus(editor);
+    editor.select(7);
+    expect(texts(editor, '.md-mark')).toEqual(['**', '**']);
+    editor.view.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    const { view } = editor;
+    view.dispatch(view.state.tr.insertText('h'));
+    view.dispatch(view.state.tr.insertText('呀', 8, 9));
+    // The caret no longer touches the bold, yet nothing hides mid-composition.
+    expect(texts(editor, '.md-mark')).toEqual(['**', '**']);
+  });
+
+  it('continues a list on Enter, ends it on an empty item and unmarks on Backspace', () => {
+    const editor = setup();
+    editor.paste('- 一');
+    editor.press('Enter');
+    expect(editor.text()).toBe('- 一\n- ');
+    editor.press('Enter');
+    expect(editor.text()).toBe('- 一\n');
+    editor.type('- 二');
+    editor.select(6);
+    editor.press('Backspace');
+    expect(editor.text()).toBe('- 一\n二');
+    editor.commit();
+    expect(editor.serverText()).toBe('- 一\n二');
   });
 });

@@ -452,13 +452,35 @@
     color: inherit;
   }
 
-  /* The editor shows every marker (第二档): the line's leading markers hang in its padding,
+  /* The editor (第三档): a hidden list item's bullet, number or box hangs in its indent as
+     when reading; the leading markers the caret shows hang in the line's padding instead,
      a monospace face `--md-mono` em wide per character (measured by the editor), so wrapped
-     lines and nested items line up under the text; the other markers are only lighter. */
+     lines line up under the text either way. */
   .ProseMirror .md-line {
     --md-hang: calc(var(--md-lead, 0) * var(--md-mono, 0.6) * 1em);
-    padding-left: calc(var(--md-quote, 0) * var(--md-bar) + var(--md-hang));
+    padding-left: calc(
+      var(--md-quote, 0) * var(--md-bar) + var(--md-list, 0) * var(--md-indent) + var(--md-hang)
+    );
     text-indent: calc(-1 * var(--md-hang));
+  }
+
+  /* Hidden markers are still characters of the text: the caret only ever reaches one once it
+     touches its format, which shows it. */
+  .md-hidden {
+    display: none;
+  }
+
+  /* 「打开」 under the link the caret is in, for a finger (D5). */
+  .md-open {
+    position: absolute;
+    z-index: 10;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background-color: var(--paper);
+    padding: 0.1rem 0.6rem;
+    font-size: 0.875rem;
+    text-indent: 0;
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--ink) 12%, transparent);
   }
 
   .md-lead {

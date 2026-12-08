@@ -7,6 +7,12 @@ import * as Y from 'yjs';
 import { DIARY, FakeSocket, GENERATION, USER, stubLocks } from '../../test/diary.ts';
 import { renderAt, signedIn, stubApi } from '../../test/render.tsx';
 
+/** A finger's tap: the info line's buttons explain instead of following links. */
+const tap = (element: HTMLElement) => {
+  fireEvent.pointerDown(element, { pointerType: 'touch' });
+  fireEvent.click(element);
+};
+
 const DATE = '2026-10-27';
 const THEIRS = '8d2e3c9f-4a5b-4c6d-9e7f-0a1b2c3d4e5f';
 const EPOCH = 'e1e1e1e1-0000-4000-8000-000000000001';
@@ -171,11 +177,13 @@ describe('DayEditor', () => {
         }),
     });
     const mine = await section('我的日记');
-    expect(await within(mine).findByText(/^已备份到 Google/)).toBeDefined();
-    expect(
-      within(mine).getByRole('link', { name: '在 Google Docs 打开' }).getAttribute('href'),
-    ).toBe('https://docs.google.com/document/d/doc-1/edit');
-    expect(await within(await section('TA 的日记')).findByText('等待备份到 Google')).toBeDefined();
+    const docs = await within(mine).findByRole('link', { name: '在 Google Docs 打开' });
+    expect(docs.getAttribute('href')).toBe('https://docs.google.com/document/d/doc-1/edit');
+    // A finger opens the explanation instead of the Doc (markdown-formatting D12).
+    tap(docs);
+    expect(await screen.findByText(/^已备份到 Google/)).toBeDefined();
+    tap(within(await section('TA 的日记')).getByRole('link', { name: '在 Google Docs 打开' }));
+    expect(await screen.findByText('等待备份到 Google')).toBeDefined();
   });
 
   it('says on both diaries why newer text is not in Google yet, keeping how far it is', async () => {
@@ -193,19 +201,19 @@ describe('DayEditor', () => {
           },
         }),
     });
-    expect(
-      await within(await section('我的日记')).findByText(
-        /^暂时连不上 Google，正在自动重试 · 已备份到 Google/,
-      ),
-    ).toBeDefined();
-    expect(
-      await within(await section('TA 的日记')).findByText('暂时连不上 Google，正在自动重试'),
-    ).toBeDefined();
+    // A few words beside the icons on both, not only in the explanation (invariant 12).
+    expect(await within(await section('我的日记')).findByText('连不上 Google')).toBeDefined();
+    expect(await within(await section('TA 的日记')).findByText('连不上 Google')).toBeDefined();
+    tap(within(await section('我的日记')).getByRole('link', { name: '在 Google Docs 打开' }));
+    expect(await screen.findByText('暂时连不上 Google，正在自动重试')).toBeDefined();
+    expect(screen.getByText(/^已备份到 Google/)).toBeDefined();
   });
 
   it('says when the Google copy is off', async () => {
     openDay(dayOf('我的', null));
-    expect(await within(await section('我的日记')).findByText('未开启 Google 备份')).toBeDefined();
+    expect(
+      await within(await section('我的日记')).findByRole('link', { name: '未开启 Google 备份' }),
+    ).toBeDefined();
   });
 
   it('swaps the order on this device only, and falls back to the slot order without storage', async () => {

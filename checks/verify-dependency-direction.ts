@@ -212,6 +212,9 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
       // knows no data, so the shell, the home and the diary hand it what it shows.
       pwa: ['ui'],
       'editor-binding': [],
+      // markdown-formatting D6, D11: the format bar and, from 落地顺序 6, `MarkdownField`, on
+      // the editor binding's schema, formats and commands.
+      'markdown-field': ['editor-binding', 'ui'],
       journal: [],
       sender: ['journal'],
       'sync-client': ['api'],
@@ -269,6 +272,7 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
         'auth',
         'day-feed',
         'editor-binding',
+        'markdown-field',
         'journal',
         'sender',
         'sync-client',

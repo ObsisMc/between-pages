@@ -21,7 +21,7 @@ export {
   DropdownMenuTrigger,
 } from './dropdown-menu.tsx';
 export { CheckboxLabel, Input, Label, NativeSelect, Textarea } from './field.tsx';
-export { Popover, PopoverContent, PopoverTrigger } from './popover.tsx';
+export { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './popover.tsx';
 export { Switch } from './switch.tsx';
 export { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs.tsx';
 export { ToggleGroup, ToggleGroupItem } from './toggle-group.tsx';

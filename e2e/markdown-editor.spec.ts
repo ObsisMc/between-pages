@@ -1,0 +1,233 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devLogin } from './login.ts';
+
+// Writing with Markdown formats through the real stack in Chromium and WebKit
+// (markdown-formatting D5, D6, D7, D12): the markers of the format at the caret show and
+// the others hide, arrow keys never stop inside a hidden marker, a task's box checks the
+// own task, the shortcuts toggle formats, the phone toolbar sits above the keyboard, and
+// the info line keeps its place at the top of a long diary and says when it is offline.
+const run = Date.now().toString(36);
+
+test.afterEach(async ({ browser }) => {
+  await Promise.all(browser.contexts().map((context) => context.close()));
+});
+
+const editor = (page: Page) => page.locator('.diary-editor').getByRole('textbox');
+
+async function writeToday(
+  browser: Browser,
+  name: string,
+  options: {
+    viewport?: { width: number; height: number };
+    touch?: boolean;
+    /** Runs on the new page before anything loads. */
+    before?: (page: Page) => Promise<void>;
+  } = {},
+): Promise<Page> {
+  const page = await (
+    await browser.newContext({
+      viewport: options.viewport ?? { width: 1280, height: 800 },
+      ...(options.touch ? { hasTouch: true, isMobile: true } : {}),
+    })
+  ).newPage();
+  await options.before?.(page);
+  await page.goto('/login');
+  await devLogin(page, name);
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto('/days');
+  await page.getByRole('button', { name: '写今天' }).click();
+  await expect(editor(page)).toBeVisible();
+  return page;
+}
+
+/** Pastes `text` as the clipboard would, without Enter continuing a list. */
+const pasteInto = (page: Page, text: string) =>
+  editor(page).evaluate((element, value) => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { getData: (type: string) => (type === 'text/plain' ? value : '') },
+    });
+    element.dispatchEvent(event);
+  }, text);
+
+/** The text itself, every marker included, a line per editor line. */
+const raw = (page: Page) =>
+  editor(page).evaluate((element) =>
+    [...element.querySelectorAll(':scope > .editor-line')]
+      .map((line) =>
+        [...line.childNodes]
+          .filter((node) => !(node instanceof Element && node.matches('.md-marker, .md-hr')))
+          .map((node) => node.textContent)
+          .join(''),
+      )
+      .join('\n'),
+  );
+
+/** The text a reader sees in the editor: hidden markers are not there. */
+const shown = (page: Page) =>
+  editor(page).evaluate((element) => (element as HTMLElement).innerText);
+
+/** Whether the caret sits inside a hidden marker, which it never may. */
+const caretHidden = (page: Page) =>
+  page.evaluate(() => {
+    const node = getSelection()?.anchorNode;
+    const element = node instanceof Element ? node : node?.parentElement;
+    return !!element?.closest('.md-hidden');
+  });
+
+test('[adr:markdown-formatting#5] [adr:markdown-formatting#14] FMT-07 the markers at the caret show and the rest hide', async ({
+  browser,
+  browserName,
+}) => {
+  test.setTimeout(90_000);
+  const page = await writeToday(browser, `mdcaret-${browserName}-${run}`);
+  await editor(page).click();
+  await pasteInto(page, '今天**很想你**呀\n- 一项\n- [ ] 买花');
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
+
+  // The caret on the task line shows its markers and no box; the lines above are as read.
+  await expect.poll(() => shown(page)).toBe('今天很想你呀\n•一项\n- [ ] 买花');
+  await expect(editor(page).locator('.md-box')).toHaveCount(0);
+
+  // From the first line's start rightwards: the bold's markers show once the caret
+  // touches them, and the caret never stands inside a hidden one.
+  await page.keyboard.press('ControlOrMeta+Home');
+  await expect.poll(() => shown(page)).toBe('今天很想你呀\n•一项\n买花');
+  await expect(editor(page).locator('.md-box')).toHaveCount(1);
+  for (let step = 0; step < 12; step++) {
+    await page.keyboard.press('ArrowRight');
+    expect(await caretHidden(page)).toBe(false);
+    if (step === 1) await expect.poll(() => shown(page)).toMatch(/^今天\*\*很想你\*\*呀\n/);
+  }
+  // Leaving the editor hides every marker.
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await expect.poll(() => shown(page)).toMatch(/^今天很想你呀\n•一项\n/);
+
+  // The own task's box checks it: the text changes, and the box with it.
+  await editor(page).locator('.md-box').click();
+  await expect(editor(page).locator('.md-box')).toBeChecked();
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
+  await editor(page).focus();
+  await page.keyboard.press('ControlOrMeta+End');
+  await expect.poll(() => shown(page)).toMatch(/- \[x\] 买花$/);
+});
+
+test('[adr:markdown-formatting#4] FMT-08 shortcuts toggle formats on the selection', async ({
+  browser,
+  browserName,
+}) => {
+  test.setTimeout(90_000);
+  const page = await writeToday(browser, `mdkeys-${browserName}-${run}`);
+  await editor(page).click();
+  await page.keyboard.type('很想你');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('ControlOrMeta+b');
+  await expect.poll(() => shown(page)).toBe('**很想你**');
+  await page.keyboard.press('ControlOrMeta+b');
+  await expect.poll(() => shown(page)).toBe('很想你');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ControlOrMeta+Shift+8');
+  await expect.poll(() => shown(page)).toBe('- 很想你');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('还有');
+  await expect.poll(() => shown(page)).toBe('•很想你\n- 还有');
+  await page.keyboard.press('Tab');
+  await expect.poll(() => shown(page)).toBe('•很想你\n  - 还有');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => raw(page)).toBe('- 很想你\n  - 还有\n');
+  await expect(editor(page).locator('.md-marker')).toHaveText(['•', '◦']);
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
+});
+
+test('[adr:markdown-formatting#6] FMT-09 the phone toolbar sits on the keyboard and formats the line', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'only Chromium emulates a phone’s coarse pointer');
+  test.setTimeout(90_000);
+  const page = await writeToday(browser, `mdbar-${browserName}-${run}`, {
+    viewport: { width: 375, height: 740 },
+    touch: true,
+  });
+  const toolbar = page.getByRole('toolbar', { name: '格式' });
+  await editor(page).tap();
+  await expect(toolbar).toBeVisible();
+  const box = (await toolbar.boundingBox())!;
+  expect(box.y + box.height).toBeGreaterThan(700);
+  await page.keyboard.type('买花');
+  await toolbar.getByRole('button', { name: '任务' }).tap();
+  await expect.poll(() => shown(page)).toBe('- [ ] 买花');
+  await toolbar.getByRole('button', { name: '引用' }).tap();
+  await expect.poll(() => shown(page)).toBe('> - [ ] 买花');
+  // Its buttons never take the focus from the text.
+  await expect(editor(page)).toBeFocused();
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
+});
+
+test('[adr:markdown-formatting#12] FMT-10 the info line sticks to the top of a long diary and says when offline', async ({
+  browser,
+  browserName,
+}) => {
+  test.setTimeout(120_000);
+  // The sync socket can be cut, as going offline would (book.spec does the same).
+  let online = true;
+  const sockets = new Set<{ close: () => Promise<void> }>();
+  const page = await writeToday(browser, `mdinfo-${browserName}-${run}`, {
+    before: (opened) =>
+      opened.routeWebSocket(/\/api\/sync$/, (ws) => {
+        if (!online) return void ws.close();
+        sockets.add(ws);
+        ws.connectToServer();
+        ws.onClose(() => sockets.delete(ws));
+      }),
+  });
+  await editor(page).click();
+  await page.keyboard.type(Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 行`).join('\n'));
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
+  const info = page.locator('.diary-info').first();
+  await expect(info.getByRole('button', { name: '历史' })).toBeVisible();
+  await expect(info.getByRole('button', { name: '保存状态' })).toBeVisible();
+
+  // Scrolled far down, the text moves up under the line, which stays where it was.
+  const top = () => info.evaluate((element) => element.getBoundingClientRect().top);
+  const firstLine = () =>
+    editor(page)
+      .locator('.editor-line')
+      .first()
+      .evaluate((element) => element.getBoundingClientRect().top);
+  // From the diary's top, the wheel moves the text up past the line, which stays on top.
+  await page.keyboard.press('ControlOrMeta+Home');
+  // The caret, scrolled into view, is not under the line (D12).
+  const firstText = () =>
+    editor(page)
+      .locator('.editor-line')
+      .first()
+      .evaluate((element) => {
+        const range = document.createRange();
+        range.setStart(element.firstChild!.firstChild ?? element.firstChild!, 0);
+        range.setEnd(element.firstChild!.firstChild ?? element.firstChild!, 1);
+        return range.getBoundingClientRect().top;
+      });
+  const infoBottom = () => info.evaluate((element) => element.getBoundingClientRect().bottom);
+  await expect.poll(async () => (await firstText()) >= (await infoBottom()) - 1).toBe(true);
+  await page.mouse.move(640, 500);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(async () => (await firstLine()) < (await top()) - 100).toBe(true);
+  const stuck = await info.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + 4, box.top + box.height / 2);
+    return element.contains(hit);
+  });
+  expect(stuck).toBe(true);
+  await expect(info).toBeInViewport();
+
+  // Offline: a few words beside the icons, not only in a hover.
+  online = false;
+  for (const ws of sockets) await ws.close();
+  await page.keyboard.type('断网时写的');
+  await expect(info.locator('.info-short')).toHaveText('离线，已存在本机', { timeout: 15_000 });
+  online = true;
+  await expect(info.locator('.info-short')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器');
+});

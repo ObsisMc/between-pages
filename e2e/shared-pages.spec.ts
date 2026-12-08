@@ -149,7 +149,8 @@ test('[adr:google-copy-beyond-diaries#9] the page says whether it is in the own 
   const { a } = await bound(browser, browserName, 'g');
   await newPage(a, '备份说明');
   // This server has no Google Drive, so nobody's copy of the page exists.
-  await expect(a.getByText('未开启 Google 备份')).toBeVisible();
+  // The info line's Docs button says so, faded, and leads to the backup page (markdown-formatting D12).
+  await expect(a.getByRole('link', { name: '未开启 Google 备份' })).toBeVisible();
   await a.getByRole('button', { name: '删除', exact: true }).click();
   await expect(a.getByRole('dialog')).toContainText(
     '已经备份到对方 Google Drive 的内容不会因此删除。',

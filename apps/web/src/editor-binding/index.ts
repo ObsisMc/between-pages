@@ -8,7 +8,9 @@ export {
   type EditorBinding,
   type EditorBindingOptions,
   type EditorOperation,
+  type FormatAction,
   type Refusal,
   type RoundKeys,
 } from './binding.ts';
+export type { BlockFormat, InlineFormat } from './commands.ts';
 export type { EditIntent } from './intent.ts';

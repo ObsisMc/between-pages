@@ -274,15 +274,17 @@ describe('shared pages', () => {
     const { client } = openPage(() => Response.json(opened({ google })));
     const link = await screen.findByRole('link', { name: '在 Google Docs 打开' });
     expect(link.getAttribute('href')).toBe('https://docs.google.com/document/d/doc-1/edit');
-    expect(link.parentElement!.textContent).toMatch(/^已备份到 Google /);
+    fireEvent.pointerDown(link, { pointerType: 'touch' });
+    fireEvent.click(link);
+    expect(await screen.findByText(/^已备份到 Google /)).toBeDefined();
 
     google = { ...google, problem: 'unreachable' };
     await act(() => client.invalidateQueries());
-    await screen.findByText(/暂时连不上 Google，正在自动重试/);
+    await screen.findByText('连不上 Google');
 
     google = { connected: false, docUrl: null, coveredAt: null, problem: null };
     await act(() => client.invalidateQueries());
-    await screen.findByText('未开启 Google 备份');
+    await screen.findByRole('link', { name: '未开启 Google 备份' });
   });
 
   it('asks the server who wrote in the page before confirming its deletion', async () => {

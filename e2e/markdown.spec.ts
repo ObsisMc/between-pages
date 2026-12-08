@@ -14,6 +14,16 @@ test.afterEach(async ({ browser }) => {
 
 const editor = (page: Page) => page.locator('.diary-editor').getByRole('textbox');
 
+/** Pastes `text` into the editor as the clipboard would, without Enter continuing a list. */
+const pasteInto = (page: Page, text: string) =>
+  editor(page).evaluate((element, value) => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { getData: (type: string) => (type === 'text/plain' ? value : '') },
+    });
+    element.dispatchEvent(event);
+  }, text);
+
 /** The left edge of the first character of `text` inside `piece`, by its text geometry. */
 const leftOf = (piece: Locator, offset: number) =>
   piece.evaluate((element, at) => {
@@ -37,7 +47,8 @@ test('[adr:markdown-formatting#5] [adr:markdown-formatting#6] FMT-01 FMT-05 the 
   await expect(editor(page)).toBeVisible();
   await editor(page).click();
   const item = '这一项写得很长很长，长到在手机的宽度上一定会折到第二行，再折到第三行也可以';
-  await page.keyboard.type(
+  await pasteInto(
+    page,
     [
       '# 标题',
       '**很想你** 和 *一点点* ~~不算~~ `代码`',
@@ -149,56 +160,42 @@ test('[adr:markdown-formatting#2] FMT-03 copying from the feed gives Markdown wi
   await editor(page).click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.press('Enter');
-  await editor(page).evaluate((element, value) => {
-    const event = new Event('paste', { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'clipboardData', {
-      value: { getData: (type: string) => (type === 'text/plain' ? value : '') },
-    });
-    element.dispatchEvent(event);
-  }, copied);
+  await pasteInto(page, copied!);
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
-  await expect(editor(page)).toHaveText('**一段**\n同一段\n\n下一段\n**一段**\n同一段\n\n下一段', {
-    useInnerText: true,
-  });
+  await expect
+    .poll(() =>
+      editor(page).evaluate((element) =>
+        [...element.children].map((line) => line.textContent).join('\n'),
+      ),
+    )
+    .toBe('**一段**\n同一段\n\n下一段\n**一段**\n同一段\n\n下一段');
 });
 
-/** The box of character `index` of an editor line, across the spans decorations make. */
-const charBox = (line: Locator, index: number) =>
-  line.evaluate((element, at) => {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    let left = at;
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const length = node.textContent!.length;
-      if (left < length) {
-        const range = document.createRange();
-        range.setStart(node, left);
-        range.setEnd(node, left + 1);
-        const { left: x, top, bottom } = range.getBoundingClientRect();
-        return { x, top, bottom };
-      }
-      left -= length;
-    }
-    throw new Error(`no character ${at}`);
-  }, index);
-
-/** The left edge of the first character on the line's second visual line. */
-const wrappedLeft = (line: Locator) =>
+/**
+ * Where an editor line's text starts and where its second visual line starts, by the
+ * geometry of the characters drawn: markers that are hidden, shown leading markers and a
+ * drawn bullet are not its text.
+ */
+const lineGeometry = (line: Locator) =>
   line.evaluate((element) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
-    let firstBottom: number | null = null;
-    for (let node = walker.nextNode(); node; node = walker.nextNode())
+    let start: { left: number; bottom: number } | null = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement!.closest('.md-hidden, .md-lead, .md-marker')) continue;
       for (let at = 0; at < node.textContent!.length; at++) {
         range.setStart(node, at);
         range.setEnd(node, at + 1);
         const box = range.getBoundingClientRect();
-        firstBottom ??= box.bottom;
-        if (box.top > firstBottom - 1) return box.left;
+        if (!box.width) continue;
+        start ??= box;
+        if (box.top > start.bottom - 1) return { text: start.left, wrapped: box.left };
       }
-    return null;
+    }
+    return { text: start?.left ?? null, wrapped: null };
   });
 
-test('[adr:markdown-formatting#6] FMT-06 the editor shows the markers lighter and hangs list markers before wrapped text', async ({
+test('[adr:markdown-formatting#6] FMT-06 the editor hangs list markers before wrapped text, shown or hidden', async ({
   page,
   browserName,
 }) => {
@@ -211,7 +208,8 @@ test('[adr:markdown-formatting#6] FMT-06 the editor shows the markers lighter an
   await page.getByRole('button', { name: '写今天' }).click();
   await editor(page).click();
   const long = '写得很长很长，长到在手机的宽度上一定会折到第二行，再折到第三行也可以';
-  await page.keyboard.type(
+  await pasteInto(
+    page,
     [`- 一项${long}`, `  - 嵌套${long}`, `> 引用${long}`, `> 第二行`, '', '**很想你**'].join('\n'),
   );
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
@@ -225,20 +223,23 @@ test('[adr:markdown-formatting#6] FMT-06 the editor shows the markers lighter an
     /^editor-line$/,
     /^editor-line$/,
   ]);
-  // Every character is still there, the markers only lighter.
+  const check = async () => {
+    const outer = await lineGeometry(lines.nth(0));
+    const nested = await lineGeometry(lines.nth(1));
+    const quote = await lineGeometry(lines.nth(2));
+    for (const line of [outer, nested, quote])
+      expect(Math.abs(line.wrapped! - line.text!)).toBeLessThan(1);
+    // The nested item's text starts further in than the outer item's.
+    expect(nested.text!).toBeGreaterThan(outer.text!);
+  };
+  // The caret on the last line: the lists above are drawn as read, markers hidden.
+  await expect(editor(page).locator('.md-marker')).toHaveCount(2);
+  await check();
+  // Everything selected: every marker shows, lighter, the leading ones hanging.
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect(editor(page).locator('.md-marker')).toHaveCount(0);
   await expect(editor(page).locator('.md-mark').first()).toHaveText('- ');
-  expect((await editor(page).locator('.md-strong').allTextContents()).join('')).toBe('**很想你**');
-  for (const [index, lead] of [
-    [0, 2],
-    [1, 4],
-    [2, 2],
-  ] as const) {
-    const line = lines.nth(index);
-    const text = await charBox(line, lead);
-    expect(Math.abs((await wrappedLeft(line))! - text.x)).toBeLessThan(1);
-  }
-  // The nested item's text starts further in than the outer item's.
-  expect((await charBox(lines.nth(1), 4)).x).toBeGreaterThan((await charBox(lines.nth(0), 2)).x);
+  await check();
   // The quote bar runs down both quote lines without a gap.
   const bars = await lines.evaluateAll((elements) =>
     elements.slice(2, 4).map((element) => element.getBoundingClientRect()),

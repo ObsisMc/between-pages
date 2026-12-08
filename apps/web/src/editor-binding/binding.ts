@@ -29,6 +29,19 @@ import * as Y from 'yjs';
 import { hasControlCharacter, pasteFits, plainText } from './input.ts';
 import { changesOf, intentOf, type Change, type EditIntent } from './intent.ts';
 import { createMarginBars } from './margin-bars.ts';
+import {
+  continueList,
+  indentItems,
+  setBlock,
+  toggleInline,
+  toggleLink,
+  toggleTask,
+  unmarkLine,
+  type BlockFormat,
+  type CommandContext,
+  type CommandResult,
+  type InlineFormat,
+} from './commands.ts';
 import { formatsPlugin, measureLead } from './formats.ts';
 import { erase, ownsRange, spansOf, type Span } from './protection.ts';
 import {
@@ -61,7 +74,15 @@ export type Refusal =
   /** The paste would not fit one message; the clipboard is untouched (D13). */
   | 'PASTE_TOO_LARGE'
   /** Text the server rejects, which would stop the send queue. */
-  | 'CONTROL_CHARACTER';
+  | 'CONTROL_CHARACTER'
+  /** Taking a format away would delete the other person's marker (markdown-formatting D6). */
+  | 'FOREIGN_FORMAT'
+  /** The task is the other person's: only its writer checks it (markdown-formatting D7). */
+  | 'FOREIGN_TASK';
+
+/** A toolbar button's or shortcut's format command (markdown-formatting D6). */
+export type FormatAction =
+  { inline: InlineFormat } | { block: BlockFormat } | { link: true } | { task: true };
 
 export type EditorBindingOptions = {
   /** The session user; characters bound to anyone else are the other person's. */
@@ -186,6 +207,11 @@ export type EditorBinding = {
    * looked at changes.
    */
   hoverRound(character: { client: number; clock: number } | null): void;
+  /**
+   * Runs a format command on the selection (markdown-formatting D6): adds the format with
+   * the user's own markers, or takes it away; false when there is nothing it can do here.
+   */
+  format(action: FormatAction): boolean;
   destroy(): void;
 };
 
@@ -637,13 +663,19 @@ export function createEditorBinding(
       doc: docOf(''),
       plugins: [
         authorship,
-        formatsPlugin(formatsOf, () => composition !== undefined),
+        formatsPlugin({
+          formatsOf,
+          frozen: () => composition !== undefined,
+          onTask: (line) => runFormat((context) => toggleTask(context, line)),
+        }),
         // Every update may move or change the unread lines.
         new Plugin({ view: (shown) => createMarginBars(shown) }),
         keymap({
-          // Both split the line: there is only one kind of line break (invariant 13).
-          Enter: () => insert('\n'),
+          // Both split the line: there is only one kind of line break (invariant 13); Enter
+          // in a list item also starts the next one (markdown-formatting D6).
+          Enter: newLine,
           'Shift-Enter': () => insert('\n'),
+          ...formatKeys(),
           'Mod-z': () => history('undo'),
           'Mod-Shift-z': () => history('redo'),
           'Mod-y': () => history('redo'),
@@ -661,6 +693,9 @@ export function createEditorBinding(
         indexOf(view.state.doc, to),
       );
     },
+    // The caret is scrolled clear of the diary's info line, which sticks to the top of what
+    // scrolls on a computer (markdown-formatting D12).
+    scrollMargin: { top: 64, right: 5, bottom: 5, left: 5 },
     dispatchTransaction: dispatch,
     handleKeyDown: (_view, event) => {
       if (event.key === 'Escape' && (highlighted || hovered || held !== null)) {
@@ -680,6 +715,7 @@ export function createEditorBinding(
       // is released (EDIT-05).
       if (heldAfterJump && event.repeat) return true;
       heldAfterJump = false;
+      if (event.key === 'Backspace' && !event.repeat && runFormat(unmarkLine)) return true;
       eraseAtCaret(event.key === 'Backspace' ? -1 : 1);
       return true;
     },
@@ -709,7 +745,8 @@ export function createEditorBinding(
           !view.composing
         ) {
           event.preventDefault();
-          insert('\n');
+          if (inputType === 'insertParagraph') newLine();
+          else insert('\n');
           return true;
         }
         return false;
@@ -1102,6 +1139,71 @@ export function createEditorBinding(
     return true;
   }
 
+  /** Enter: the next list item, or a plain split. */
+  function newLine(): boolean {
+    return runFormat(continueList) || insert('\n');
+  }
+
+  /**
+   * Runs a format command on the shown text and selection: its edits go out as one
+   * transaction, checked like any other; a refusal changes nothing and says why.
+   */
+  function runFormat(command: (context: CommandContext) => CommandResult): boolean {
+    if (composition || view.composing || !writable() || selectionLeaves()) return false;
+    const { state } = view;
+    const shown = textOfDoc(state.doc);
+    let spans: Span[] | undefined;
+    const done = command({
+      text: shown,
+      formats: formatsOf(shown),
+      from: indexOf(state.doc, state.selection.from),
+      to: indexOf(state.doc, state.selection.to),
+      owns: (from, to) => ownsRange((spans ??= spansOf(doc, authors(), userId)), from, to),
+    });
+    if (!done) return false;
+    if ('refusal' in done) {
+      onRefuse(done.refusal);
+      return true;
+    }
+    if (!done.edits.length) return true;
+    const tr = state.tr;
+    for (const { from, to, insert: content } of [...done.edits].reverse())
+      replaceText(tr, from, to, content);
+    const { from, to } = done.selection;
+    tr.setSelection(TextSelection.create(tr.doc, posOf(tr.doc, from), posOf(tr.doc, to)));
+    view.dispatch(tr.scrollIntoView());
+    return true;
+  }
+
+  function format(action: FormatAction): boolean {
+    if ('inline' in action) return runFormat((context) => toggleInline(context, action.inline));
+    if ('block' in action) return runFormat((context) => setBlock(context, action.block));
+    if ('link' in action) return runFormat(toggleLink);
+    return runFormat((context) => toggleTask(context));
+  }
+
+  /** The shortcuts of markdown-formatting D6 (Mod is ⌘ on Apple devices, Ctrl elsewhere). */
+  function formatKeys(): Record<string, () => boolean> {
+    return {
+      'Mod-b': () => format({ inline: 'strong' }),
+      'Mod-i': () => format({ inline: 'emphasis' }),
+      'Mod-Shift-x': () => format({ inline: 'strikethrough' }),
+      'Mod-e': () => format({ inline: 'code' }),
+      'Mod-k': () => format({ link: true }),
+      'Mod-Alt-1': () => format({ block: { kind: 'heading', level: 1 } }),
+      'Mod-Alt-2': () => format({ block: { kind: 'heading', level: 2 } }),
+      'Mod-Alt-3': () => format({ block: { kind: 'heading', level: 3 } }),
+      'Mod-Alt-0': () => format({ block: { kind: 'paragraph' } }),
+      'Mod-Shift-7': () => format({ block: { kind: 'ordered' } }),
+      'Mod-Shift-8': () => format({ block: { kind: 'bullet' } }),
+      'Mod-Shift-9': () => format({ block: { kind: 'task' } }),
+      'Mod-Shift-.': () => format({ block: { kind: 'quote' } }),
+      'Mod-Enter': () => format({ task: true }),
+      Tab: () => runFormat((context) => indentItems(context, 1)),
+      'Shift-Tab': () => runFormat((context) => indentItems(context, -1)),
+    };
+  }
+
   function paste(raw: string) {
     const content = plainText(raw);
     const { state } = view;
@@ -1261,6 +1363,7 @@ export function createEditorBinding(
       hovered = character;
       refocus();
     },
+    format,
     destroy() {
       document.removeEventListener('pointerdown', pressOutside, true);
       document.removeEventListener('selectionchange', selectionChanged);
