@@ -298,6 +298,31 @@ export function continueBlock(context: CommandContext): CommandResult {
 }
 
 /**
+ * A space typed after `【】` or `【 】` at a list item's text start, or after `》` at a line's
+ * start (after any quote markers): what a Chinese keyboard gives for `[ ]` and `>`, written
+ * as the task box and the quote marker instead, the space included
+ * (block-markers-always-hidden D4). Null leaves the space a space: anywhere else, or when
+ * the characters to replace are the other person's.
+ */
+export function convertLead(context: CommandContext): CommandResult {
+  const { text, from, to } = context;
+  if (from !== to) return null;
+  const line = context.formats.lines.find((l) => l.from <= from && from <= l.to);
+  if (!line) return null;
+  const lead = leadOf(text, line);
+  const typed = text.slice(lead.end, from);
+  const edit =
+    isItem(line) && line.block!.kind !== 'task' && /^【 ?】$/.test(typed)
+      ? { from: lead.end, to: from, insert: '[ ] ' }
+      : lead.end === lead.quote && typed === '》'
+        ? { from: lead.end, to: from, insert: '> ' }
+        : null;
+  if (!edit) return null;
+  const done = result(context, [edit]);
+  return done && 'refusal' in done ? null : done;
+}
+
+/**
  * Backspace right after a list item's, a heading's or a quote's leading markers: takes the
  * list marker with its indentation, the heading's `#`s, else one quote marker, away instead
  * of joining the line to the one above.

@@ -2,6 +2,7 @@ import { markup } from '@between-pages/markup';
 import { describe, expect, it } from 'vitest';
 import {
   continueBlock,
+  convertLead,
   indentItems,
   setBlock,
   toggleInline,
@@ -133,6 +134,25 @@ describe('format commands (markdown-formatting D6, D7)', () => {
     // A lazy line has no `>` of its own to continue.
     expect(run('> 一\n二|', continueBlock)).toBeNull();
     expect(run('# 标题|', continueBlock)).toBeNull();
+  });
+
+  it('[adr:block-markers-always-hidden#5] turns a Chinese keyboard’s 【】 and 》 before a space into a task box and a quote', () => {
+    expect(run('- 【】|', convertLead)).toBe('- [ ] |');
+    expect(run('- 【 】|', convertLead)).toBe('- [ ] |');
+    expect(run('  1. 【】|', convertLead)).toBe('  1. [ ] |');
+    expect(run('> - 【】|', convertLead)).toBe('> - [ ] |');
+    expect(run('》|', convertLead)).toBe('> |');
+    expect(run('> 》|', convertLead)).toBe('> > |');
+    // Not at an item's text start, not an item, already a task, or not at the line's start.
+    expect(run('- 买【】|', convertLead)).toBeNull();
+    expect(run('【】|', convertLead)).toBeNull();
+    expect(run('- [ ] 【】|', convertLead)).toBeNull();
+    expect(run('一》|', convertLead)).toBeNull();
+    expect(run('- 》|', convertLead)).toBeNull();
+    expect(run('# 》|', convertLead)).toBeNull();
+    // The other person's characters stay as they are: the space is just a space.
+    expect(run('- 【】|', convertLead, [2])).toBeNull();
+    expect(run('》|', convertLead, [0])).toBeNull();
   });
 
   it('[adr:block-markers-always-hidden#5] takes a list, heading or quote marker away on Backspace right after it', () => {

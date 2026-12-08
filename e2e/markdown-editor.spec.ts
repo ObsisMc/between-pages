@@ -173,6 +173,33 @@ test('[adr:block-markers-always-hidden#3] [adr:block-markers-always-hidden#1] an
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
 });
 
+test('[adr:block-markers-always-hidden#5] a Chinese keyboard’s 【】 and 》 before a space become a task and a quote', async ({
+  browser,
+  browserName,
+}) => {
+  test.setTimeout(90_000);
+  const page = await writeToday(browser, `mdcn-${browserName}-${run}`);
+  await editor(page).click();
+  await page.keyboard.type('- ');
+  await page.keyboard.insertText('【】');
+  await page.keyboard.press('Space');
+  await page.keyboard.insertText('买花');
+  await expect.poll(() => raw(page)).toBe('- [ ] 买花');
+  await expect(editor(page).locator('[data-md-task]')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('》');
+  await page.keyboard.press('Space');
+  await page.keyboard.insertText('想你');
+  await expect.poll(() => raw(page)).toBe('- [ ] 买花\n> 想你');
+  await expect.poll(() => shown(page)).toBe('买花\n想你');
+  // Elsewhere they stay as typed.
+  await page.keyboard.insertText('》');
+  await page.keyboard.press('Space');
+  await expect.poll(() => raw(page)).toBe('- [ ] 买花\n> 想你》 ');
+  await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
+});
+
 test('[adr:markdown-formatting#4] FMT-08 shortcuts toggle formats on the selection', async ({
   browser,
   browserName,

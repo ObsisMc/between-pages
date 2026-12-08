@@ -10,6 +10,7 @@ import {
   commandTransaction,
   formatKeys,
   lineBreaks,
+  typedLeads,
   type Command,
   type FormatAction,
 } from './keys.ts';
@@ -221,6 +222,7 @@ export function createMarkdownEditor(
             lengthOf(tr.doc) <= lengthOf(state.doc),
         }),
         lineBreaks(newLine, () => insert('\n')),
+        typedLeads(run),
         keymap({
           ...formatKeys(run),
           Backspace: () => run(unmarkLine) || erase(-1),

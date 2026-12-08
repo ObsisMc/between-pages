@@ -36,6 +36,7 @@ import {
   commandTransaction,
   formatKeys,
   lineBreaks,
+  typedLeads,
   type Command,
   type FormatAction,
 } from './keys.ts';
@@ -685,6 +686,7 @@ export function createEditorBinding(
         // a list item or a quote also starts the next one (markdown-formatting D6,
         // block-markers-always-hidden D4).
         lineBreaks(newLine, () => insert('\n')),
+        typedLeads(runFormat),
         keymap({
           ...formatKeys(runFormat),
           'Mod-z': () => history('undo'),

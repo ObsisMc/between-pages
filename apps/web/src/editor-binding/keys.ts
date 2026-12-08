@@ -1,6 +1,7 @@
 import type { Markup } from '@between-pages/markup';
 import { Plugin, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import {
+  convertLead,
   indentItems,
   setBlock,
   toggleInline,
@@ -113,6 +114,20 @@ export function lineBreaks(paragraph: () => boolean, lineBreak: () => boolean): 
           return inputType === 'insertParagraph' ? paragraph() : lineBreak();
         },
       },
+    },
+  });
+}
+
+/**
+ * A space (or a full-width one) typed by itself, outside a composition, first tries the
+ * Chinese keyboard's leads (`convertLead`, block-markers-always-hidden D4); anything else
+ * is typed as usual.
+ */
+export function typedLeads(run: (command: Command) => boolean): Plugin {
+  return new Plugin({
+    props: {
+      handleTextInput: (view, _from, _to, text) =>
+        (text === ' ' || text === '\u3000') && !view.composing && run(convertLead),
     },
   });
 }
