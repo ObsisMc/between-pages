@@ -5,7 +5,10 @@
     "moduleResolution": "bundler",
     "lib": ["es2024", "dom", "dom.iterable"],
     "jsx": "react-jsx",
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    // The root keeps prosemirror-view 1.42 for the frozen prototypes; prosemirror-state's
+    // types must name the web app's own copy (markdown-formatting 落地顺序 1).
+    "paths": { "prosemirror-view": ["./node_modules/prosemirror-view"] }
   },
   "include": ["src", "test", "vite.config.ts"]
 }
