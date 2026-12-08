@@ -20,17 +20,30 @@ export type FakeFile = {
   text: string;
   headings: { text: string; level: number }[];
   colors: { text: string; rgb: number[] }[];
+  /** Text styles other than color, by the names Docs uses (markdown-formatting D10). */
+  styles: { text: string; style: string[]; link?: string }[];
+  indents: { text: string; points: number }[];
+  lists: { text: string; preset: string }[];
 };
 
 type Range = { startIndex: number; endIndex: number };
 type DocRequest = {
   deleteContentRange?: { range: Range };
   insertText?: { location: { index: number }; text: string };
-  updateParagraphStyle?: { range: Range; paragraphStyle: { namedStyleType: string } };
+  updateParagraphStyle?: {
+    range: Range;
+    paragraphStyle: { namedStyleType?: string; indentStart?: { magnitude: number } };
+  };
   updateTextStyle?: {
     range: Range;
-    textStyle: { foregroundColor?: { color: { rgbColor: Record<string, number> } } };
+    textStyle: {
+      foregroundColor?: { color: { rgbColor: Record<string, number> } };
+      link?: { url: string };
+    } & Record<string, unknown>;
+    fields: string;
   };
+  createParagraphBullets?: { range: Range; bulletPreset: string };
+  deleteParagraphBullets?: { range: Range };
 };
 
 const read = async (req: IncomingMessage) => {
@@ -79,21 +92,38 @@ export async function startFakeGoogle() {
         file.text = file.text.slice(0, i) + r.insertText.text + file.text.slice(i);
       } else if (r.updateParagraphStyle) {
         const { range, paragraphStyle } = r.updateParagraphStyle;
-        if (paragraphStyle.namedStyleType === 'NORMAL_TEXT') file.headings = [];
-        else
-          file.headings.push({
-            text: file.text.slice(at(range.startIndex), at(range.endIndex)),
-            level: Number(paragraphStyle.namedStyleType.replace('HEADING_', '')),
-          });
+        const text = file.text.slice(at(range.startIndex), at(range.endIndex));
+        const { namedStyleType, indentStart } = paragraphStyle;
+        if (namedStyleType === 'NORMAL_TEXT') file.headings = [];
+        else if (namedStyleType)
+          file.headings.push({ text, level: Number(namedStyleType.replace('HEADING_', '')) });
+        else if (!indentStart?.magnitude) file.indents = [];
+        else file.indents.push({ text, points: indentStart.magnitude });
       } else if (r.updateTextStyle) {
-        const { range, textStyle } = r.updateTextStyle;
+        const { range, textStyle, fields } = r.updateTextStyle;
+        const text = file.text.slice(at(range.startIndex), at(range.endIndex));
         const rgb = textStyle.foregroundColor?.color.rgbColor;
-        if (!rgb) file.colors = [];
+        if (fields === 'foregroundColor' && !rgb) file.colors = [];
+        else if (rgb)
+          file.colors.push({ text, rgb: [rgb.red ?? 0, rgb.green ?? 0, rgb.blue ?? 0] });
+        else if (!Object.keys(textStyle).length) file.styles = [];
         else
-          file.colors.push({
-            text: file.text.slice(at(range.startIndex), at(range.endIndex)),
-            rgb: [rgb.red ?? 0, rgb.green ?? 0, rgb.blue ?? 0],
+          file.styles.push({
+            text,
+            style: Object.keys(textStyle).sort(),
+            ...(textStyle.link ? { link: textStyle.link.url } : {}),
           });
+      } else if (r.deleteParagraphBullets) {
+        file.lists = [];
+      } else if (r.createParagraphBullets) {
+        // Docs takes each paragraph's leading tabs as its nesting and removes them.
+        const { range, bulletPreset } = r.createParagraphBullets;
+        const before = file.text.slice(0, at(range.startIndex));
+        const inside = file.text
+          .slice(at(range.startIndex), at(range.endIndex))
+          .replace(/^\t+/gm, '');
+        file.text = before + inside + file.text.slice(at(range.endIndex));
+        file.lists.push({ text: inside, preset: bulletPreset });
       }
     }
   }
@@ -160,6 +190,9 @@ export async function startFakeGoogle() {
         text: '',
         headings: [],
         colors: [],
+        styles: [],
+        indents: [],
+        lists: [],
       });
       return json(200, { id });
     }

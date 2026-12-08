@@ -1,3 +1,4 @@
+import { markup } from '@between-pages/markup';
 import type { DiaryPassages, Passage } from '../mail/render.ts';
 import type { FreshDiary, VisibleRun } from '../reader/reader.ts';
 import type { ClockRange } from '../store/reading.ts';
@@ -83,6 +84,24 @@ function spansOf(glyphs: readonly Glyph[]): Span[] {
   return spans;
 }
 
+/**
+ * The glyphs without the text's effective Markdown markers (markdown-formatting D10,
+ * invariant 7): a mail shows the words only, never `**` or `- [ ]`, and the markers are
+ * neither new text nor context.
+ */
+function withoutMarkers(glyphs: Glyph[]): Glyph[] {
+  const { markers } = markup(glyphs.map((glyph) => glyph.text).join(''));
+  if (!markers.length) return glyphs;
+  let index = 0;
+  let marker = 0;
+  return glyphs.filter((glyph) => {
+    const at = index;
+    index += glyph.text.length;
+    while (marker < markers.length && markers[marker]!.to <= at) marker++;
+    return !(markers[marker] && markers[marker]!.from <= at);
+  });
+}
+
 const fold = (text: string) => text.replace(/[^\S\n]+/g, ' ').replace(/\s*\n\s*/g, '\n');
 
 /** Adjacent pieces of one kind joined, whitespace folded, the passage's ends trimmed. */
@@ -137,7 +156,7 @@ export function passagesOf(
   let left = NEW_LIMIT;
   let passageCount = 0;
   for (const diary of ordered) {
-    const glyphs = diary.visible.flatMap((run) => glyphsOf(run, diary));
+    const glyphs = withoutMarkers(diary.visible.flatMap((run) => glyphsOf(run, diary)));
     const passages: Passage[] = [];
     const shown: Glyph[] = [];
     for (const span of spansOf(glyphs)) {

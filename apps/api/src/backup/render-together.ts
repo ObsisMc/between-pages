@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
-import type { DocBody } from '../google/docs.ts';
 import { ROOT_FOLDER } from '../store/copy.ts';
-import { SLOT_COLORS, clean, type CopyPerson, type CopyRun } from './render.ts';
+import { appendMarkdown, emptyParts, type DocParts, type Rgb } from './markdown-doc.ts';
+import { SLOT_COLORS, clean, docHash, type CopyPerson, type CopyRun } from './render.ts';
 
 // The `Together` Docs (google-copy-beyond-diaries D4): one per shared page and three
 // summaries, laid out as the app shows them, each rendered whole from the state the viewer
@@ -17,7 +16,7 @@ export const UNTITLED = '未命名页面';
 export const UNBOUND_LINE = '（已解绑，内容不再更新）';
 export const PREPARING_HEADING = '准备中（还没揭晓，只在你的 Drive 里）';
 
-export type TogetherDoc = DocBody & {
+export type TogetherDoc = DocParts & {
   /** The Drive file name: the page title, or `Wishes`, `Gifts`, `Anniversaries`. */
   title: string;
   folders: readonly string[];
@@ -73,31 +72,55 @@ export const replacedName = (name: string) => `${name}（在 Google 改过，已
 /** The name a page's Doc takes once the page is deleted in the app (D7). */
 export const deletedName = (name: string) => `${name}（已在应用中删除）`;
 
-/** Builds one Doc: plain text with heading ranges and author colors, as `renderDay`. */
+/** Builds one Doc: text with heading ranges, author colors and Markdown, as `renderDay`. */
 function builder(input: Common) {
   const pair = [input.viewer, input.partner].sort((a, b) => (a.id < b.id ? -1 : 1));
   const people = new Map(pair.map((p) => [p.id, p]));
-  let text = '';
-  const headings: DocBody['headings'] = [];
-  const colors: DocBody['colors'] = [];
-  const colorOf = (author: string) => {
+  const doc = emptyParts();
+  const colorOf = (author: string): Rgb | null => {
     const slot = pair.findIndex((p) => p.id === author);
     return slot < 0 ? null : SLOT_COLORS[slot]!;
   };
   const b = {
     nameOf: (id: string) => people.get(id)?.name ?? '',
     line(content: string, heading?: 1 | 2 | 3, author?: string) {
-      if (text) text += '\n';
+      if (doc.text) doc.text += '\n';
       const part = clean(content);
       if (heading)
-        headings.push({ start: text.length, end: text.length + part.length, level: heading });
+        doc.headings.push({
+          start: doc.text.length,
+          end: doc.text.length + part.length,
+          level: heading,
+        });
       if (author) b.colored(part, author);
-      else text += part;
+      else doc.text += part;
     },
     colored(part: string, author: string) {
       const rgb = colorOf(author);
-      if (rgb && part) colors.push({ start: text.length, end: text.length + part.length, rgb });
-      text += part;
+      const start = doc.text.length;
+      doc.text += part;
+      if (rgb && part) doc.colors.push({ start, end: doc.text.length, rgb });
+    },
+    /** Text written in the app's Markdown, by its author's runs (markdown-formatting D10). */
+    markdown(
+      runs: readonly { author: string; text: string }[],
+      around?: { before: string; after: string },
+    ) {
+      appendMarkdown(
+        doc,
+        runs.map((run) => ({ author: run.author, text: clean(run.text) })),
+        colorOf,
+        around && { before: clean(around.before), after: clean(around.after) },
+      );
+    },
+    /**
+     * One author's Markdown after a label (a note, a card), judged without the label as the
+     * app judges it alone; the label is in the same color range, so a note without formats
+     * is the same line as before formats.
+     */
+    note(label: string, text: string, author: string, after = '') {
+      if (doc.text) doc.text += '\n';
+      b.markdown([{ author, text }], { before: label, after });
     },
     heading(title: string) {
       b.line(title, 1);
@@ -106,17 +129,12 @@ function builder(input: Common) {
     legend() {
       b.line('');
       pair.forEach((person, i) => {
-        if (i) text += '   ';
+        if (i) doc.text += '   ';
         b.colored(`■ ${person.name}`, person.id);
       });
     },
     done(title: string, folders: readonly string[]): TogetherDoc {
-      const sha256 = new Uint8Array(
-        createHash('sha256')
-          .update(JSON.stringify({ title, folders, text, headings, colors }))
-          .digest(),
-      );
-      return { title, folders, text, headings, colors, sha256 };
+      return { title, folders, ...doc, sha256: docHash(title, folders, doc) };
     },
   };
   return b;
@@ -144,7 +162,7 @@ export function renderPage(input: PageCopyInput): TogetherDoc {
   b.heading(name);
   b.legend();
   b.line('');
-  for (const run of input.runs) b.colored(clean(run.text), run.author);
+  b.markdown(input.runs);
   return b.done(name, [ROOT_FOLDER, TOGETHER_FOLDER, PAGES_FOLDER]);
 }
 
@@ -160,7 +178,7 @@ export function renderWishes(input: WishesCopyInput): TogetherDoc {
       b.line(`${wish.name}${hearts}${wish.preparing ? '  · 我在准备' : ''}`, 3, wish.authorId);
       const link = linkLine(wish.link, wish.preview);
       if (link) b.line(link);
-      if (wish.note) b.line(`备注：${wish.note}`, undefined, wish.authorId);
+      if (wish.note) b.note('备注：', wish.note, wish.authorId);
     }
   };
   list(input.viewer, input.mine);
@@ -181,7 +199,7 @@ export function renderGifts(input: GiftsCopyInput): TogetherDoc {
     );
     const link = linkLine(g.link, g.preview);
     if (link) b.line(link);
-    if (g.card) b.line(`卡片（${b.nameOf(g.giverId)} 写）：${g.card}`, undefined, g.giverId);
+    if (g.card) b.note(`卡片（${b.nameOf(g.giverId)} 写）：`, g.card, g.giverId);
   };
   if (input.preparing.length) {
     b.line(PREPARING_HEADING, 2);
@@ -208,7 +226,8 @@ export function renderAnniversaries(input: AnniversariesCopyInput): TogetherDoc 
           : a.name!;
     b.line(`${label}  ${dateText(a.year, a.month, a.day)}`, 2, a.authorId);
     const by = `（${b.nameOf(a.authorId)} 记的）`;
-    b.line(a.note ? `备注：${a.note}${by}` : by, undefined, a.authorId);
+    if (a.note) b.note('备注：', a.note, a.authorId, by);
+    else b.line(by, undefined, a.authorId);
   }
   return b.done('Anniversaries', [ROOT_FOLDER, TOGETHER_FOLDER]);
 }

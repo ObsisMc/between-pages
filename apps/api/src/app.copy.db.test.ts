@@ -242,6 +242,51 @@ describe.runIf(testDatabaseUrl)('the Google copy', () => {
     });
   });
 
+  it('[adr:markdown-formatting#3] FMT-13 writes Markdown as the Doc’s own styles, and again when only a format changed', async () => {
+    const a = await person('Ann');
+    await connect(a);
+    const diaryId = await ownDiary(a);
+    await write(a, diaryId, (t) =>
+      t.insert(
+        0,
+        '## 晚上\n- 看**海**\n  - 吹风\n- [x] 订票\n> 好冷\n---\n[链接](https://example.com) 2**3',
+      ),
+    );
+    await settle(diaryId);
+    await drain(a);
+    const [doc] = google.docs(a.permissionId);
+    expect(doc!.text.split('\n').slice(2)).toEqual([
+      '晚上',
+      '看海',
+      '吹风',
+      '☑ 订票',
+      '好冷',
+      '———',
+      '链接 2**3',
+    ]);
+    expect(doc!.headings.at(-1)).toEqual({ text: '晚上', level: 5 });
+    expect(doc!.lists).toEqual([{ text: '看海\n吹风', preset: 'BULLET_DISC_CIRCLE_SQUARE' }]);
+    expect(doc!.indents).toEqual([{ text: '好冷', points: 18 }]);
+    expect(doc!.styles).toEqual([
+      { text: '海', style: ['bold'] },
+      { text: '链接', style: ['link'], link: 'https://example.com' },
+    ]);
+
+    // `**` to `*`: the words stay the same, the Doc is written again in italics.
+    const before = writes();
+    await write(a, diaryId, (t) =>
+      t.doc!.transact(() => {
+        const at = t.toString().indexOf('**海**');
+        t.delete(at, 5);
+        t.insert(at, '*海*');
+      }),
+    );
+    await settle(diaryId);
+    await drain(a);
+    expect(writes()).toBe(before + 1);
+    expect(google.docs(a.permissionId)[0]!.styles[0]).toEqual({ text: '海', style: ['italic'] });
+  });
+
   it('[adr:server-backup-and-google-docs#6] writes a day again only when its content changed, into the same Doc', async () => {
     const a = await person('Ann');
     await connect(a);
