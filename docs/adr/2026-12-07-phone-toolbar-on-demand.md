@@ -79,7 +79,7 @@ markdown-formatting D6 规定手机上编辑时键盘上方贴一条工具栏。
 - 实现（#155，未合并）：8d7759d `FormatToolbar` 收起成「Aa」、键盘收起时不渲染、记住展开与否、光标行留在它上方；9c8740c iPhone 真机上发现的三处：滚动后键盘仍算弹起（按 `visualViewport` 的高度判断，不按它的位置），点按在取消了的 `touchend` 上生效（只取消 `pointerdown` 在 iOS 上留不住焦点），「收起」挪到最右边。
 - 测试：不变量 1、2 在 `apps/web/src/markdown-field/FormatToolbar.test.tsx`（键盘弹起与滚动后、表情面板上、点按不让焦点离开且只执行一次）；1、3 的 e2e 在 `e2e/markdown-editor.spec.ts` 的 FMT-09 与手机表情面板（Chromium，键盘由 `visualViewport` 模拟）。
 - D4（Ray 2026-12-08 提出）：`MarkdownField` 在手机上去掉工具栏，笑脸在字段下方展开 `EmojiPicker`；不变量 4 在 `apps/web/src/markdown-field/MarkdownField.test.tsx` 与 `e2e/anniversaries.spec.ts`（Chromium 手机，纪念日备注）。
-- Ray 2026-12-08 在开发环境的 iPhone 上验收：「Aa」、展开与收起、滚动后仍在、按钮加格式不收键盘。D4 待他在 iPhone 上试。
+- Ray 2026-12-08 在开发环境的 iPhone 上验收：「Aa」、展开与收起、滚动后仍在、按钮加格式不收键盘；D4 的短字段表情选择器同日验收。
 
 ## 补充信息
 
