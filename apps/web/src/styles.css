@@ -490,6 +490,27 @@
   .md-mark {
     opacity: 0.45;
   }
+
+  /* A short Markdown text read as written (D11). */
+  .markdown-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* A short Markdown field's editor (D11): the field's box draws the border and focus ring. */
+  .markdown-editor {
+    position: relative;
+    min-height: 4.5rem;
+    outline: none;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown-editor[data-empty]::before {
+    position: absolute;
+    content: attr(data-placeholder);
+    color: var(--ink-soft);
+    pointer-events: none;
+  }
 }
 
 /* A quiet scrollbar for the boxes that scroll inside a page (the diary page's index, feed

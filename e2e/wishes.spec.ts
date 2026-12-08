@@ -96,9 +96,18 @@ test('[adr:wishes-and-gifts#2] [adr:wishes-and-gifts#4] [adr:wishes-and-gifts#5]
   await expect(b.getByRole('tab', { name: '悄悄准备', selected: true })).toBeVisible();
   const preparing = b.locator('li.gift.preparing', { hasText: '灰色围巾' });
   await preparing.getByRole('button', { name: '写卡片' }).click();
-  await preparing.getByLabel('卡片').fill('冬天快乐');
+  // [adr:markdown-formatting#2] FMT-11: the card is written as the diary is, kept as the
+  // Markdown typed and shown formatted, one line per line.
+  await preparing.getByLabel('卡片').click();
+  await b.keyboard.type('冬天**快乐**');
+  await b.keyboard.press('Enter');
+  await b.keyboard.type('- 围巾');
+  await b.keyboard.press('Enter');
+  await b.keyboard.type('手套');
   await preparing.getByRole('button', { name: '保存卡片' }).click();
-  await expect(preparing.getByText('冬天快乐')).toBeVisible();
+  const card = preparing.locator('blockquote');
+  await expect(card.locator('.md-strong')).toHaveText('快乐');
+  await expect(card.locator('.md-line')).toContainText(['冬天快乐', '围巾', '手套']);
 
   // [adr:wishes-and-gifts#2] A's page and entry are exactly as before.
   await a.reload();
@@ -120,6 +129,7 @@ test('[adr:wishes-and-gifts#2] [adr:wishes-and-gifts#4] [adr:wishes-and-gifts#5]
   const gift = a.locator('li.gift', { hasText: '灰色围巾' });
   await expect(gift.getByText(`${name('b')} 送给我`)).toBeVisible();
   await expect(gift.getByText('冬天快乐')).toBeVisible();
+  await expect(gift.locator('.md-bullet')).toContainText(['围巾', '手套']);
   // The wish left A's list for the wall.
   await expect(a.locator('li.wish')).toHaveCount(0);
 });

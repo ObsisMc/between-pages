@@ -31,6 +31,8 @@ import {
   useSeenReporter,
   type SeenTarget,
 } from '../space-common/index.ts';
+import { MarkdownText } from '../day-text/index.ts';
+import { MarkdownField } from '../markdown-field/index.ts';
 import {
   anniversariesKey,
   useAnniversaries,
@@ -213,14 +215,12 @@ function NewAnniversary({ view }: { view: AnniversariesView }) {
             yearOptional={f.kind === 'birthday'}
             onChange={(date) => setF({ ...f, date })}
           />
-          <Label>
-            备注
-            <Input
-              value={f.note}
-              maxLength={200}
-              onChange={(e) => setF({ ...f, note: e.target.value })}
-            />
-          </Label>
+          <MarkdownField
+            label="备注"
+            value={f.note}
+            maxLength={200}
+            onChange={(note) => setF({ ...f, note })}
+          />
           {write.error && (
             <p className={alertClass} role="alert">
               {write.error}
@@ -323,7 +323,7 @@ function Item({
               </p>
             ))}
           <NextDay a={a} now={now} />
-          {a.note && <p className="mt-1 text-sm text-ink-soft">{a.note}</p>}
+          {a.note && <MarkdownText text={a.note} className="mt-1 text-sm text-ink-soft" />}
           {(a.dateSet || a.countSet) && (
             <p className="mt-1">
               {a.dateSet && (
@@ -482,14 +482,7 @@ function Item({
                         />
                       </Label>
                     )}
-                    <Label>
-                      备注
-                      <Input
-                        value={note}
-                        maxLength={200}
-                        onChange={(e) => setNote(e.target.value)}
-                      />
-                    </Label>
+                    <MarkdownField label="备注" value={note} maxLength={200} onChange={setNote} />
                     <div className="flex gap-2">
                       <Button type="submit" size="sm">
                         保存

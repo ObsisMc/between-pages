@@ -406,10 +406,12 @@ describe('WishesPage', () => {
     renderAt('/wishes', routes);
     openTab(await screen.findByRole('tab', { name: '悄悄准备' }));
     fireEvent.click(screen.getByRole('button', { name: '写卡片' }));
-    fireEvent.change(screen.getByLabelText('卡片'), { target: { value: '冬天快乐' } });
+    fireEvent.paste(screen.getByRole('textbox', { name: '卡片' }), {
+      clipboardData: { getData: () => '冬天**快乐**' },
+    });
     openTab(screen.getByRole('tab', { name: '礼物墙' }));
     openTab(screen.getByRole('tab', { name: '悄悄准备' }));
-    expect((screen.getByLabelText('卡片') as HTMLTextAreaElement).value).toBe('冬天快乐');
+    expect(screen.getByRole('textbox', { name: '卡片' }).textContent).toBe('冬天**快乐**');
   });
 
   it('marks the tabs holding something new, and jumps into the tab of the first one', async () => {
