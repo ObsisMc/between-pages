@@ -43,6 +43,29 @@ async function writeToday(
   return page;
 }
 
+const KEYBOARD = 300;
+
+/**
+ * A phone keyboard as the page sees it: while an editable text has the focus, the visual
+ * viewport is `KEYBOARD` shorter than the window (a headless browser shows none).
+ */
+const fakeKeyboard = async (page: Page) => {
+  await page.addInitScript((height) => {
+    let up = false;
+    Object.defineProperty(VisualViewport.prototype, 'height', {
+      configurable: true,
+      get: () => window.innerHeight - (up ? height : 0),
+    });
+    const set = (value: boolean) => {
+      up = value;
+      window.visualViewport?.dispatchEvent(new Event('resize'));
+    };
+    const editable = (event: Event) => (event.target as HTMLElement).isContentEditable;
+    document.addEventListener('focusin', (event) => editable(event) && set(true));
+    document.addEventListener('focusout', (event) => editable(event) && set(false));
+  }, KEYBOARD);
+};
+
 /** Pastes `text` as the clipboard would, without Enter continuing a list. */
 const pasteInto = (page: Page, text: string) =>
   editor(page).evaluate((element, value) => {
@@ -190,7 +213,7 @@ test('[adr:markdown-formatting#4] FMT-08 shortcuts toggle formats on the selecti
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
 });
 
-test('[adr:markdown-formatting#6] FMT-09 the phone toolbar sits on the keyboard and formats the line', async ({
+test('[adr:markdown-formatting#6] [adr:phone-toolbar-on-demand#1] [adr:phone-toolbar-on-demand#3] FMT-09 the phone toolbar folds to 「Aa」 on the keyboard and formats the line', async ({
   browser,
   browserName,
 }) => {
@@ -199,12 +222,18 @@ test('[adr:markdown-formatting#6] FMT-09 the phone toolbar sits on the keyboard 
   const page = await writeToday(browser, `mdbar-${browserName}-${run}`, {
     viewport: { width: 375, height: 740 },
     touch: true,
+    before: fakeKeyboard,
   });
   const toolbar = page.getByRole('toolbar', { name: '格式' });
+  const fold = page.getByRole('button', { name: '格式' });
+  // Folded to 「Aa」 on the keyboard; opened, the bar sits on the keyboard.
   await editor(page).tap();
+  await expect(fold).toBeVisible();
+  await expect(toolbar).toHaveCount(0);
+  await fold.tap();
   await expect(toolbar).toBeVisible();
   const box = (await toolbar.boundingBox())!;
-  expect(box.y + box.height).toBeGreaterThan(700);
+  expect(Math.round(box.y + box.height)).toBe(740 - KEYBOARD);
   await page.keyboard.type('买花');
   await toolbar.getByRole('button', { name: '任务' }).tap();
   await expect.poll(() => raw(page)).toBe('- [ ] 买花');
@@ -213,6 +242,23 @@ test('[adr:markdown-formatting#6] FMT-09 the phone toolbar sits on the keyboard 
   await expect.poll(() => shown(page)).toBe('买花');
   // Its buttons never take the focus from the text.
   await expect(editor(page)).toBeFocused();
+  await toolbar.getByRole('button', { name: '收起' }).tap();
+  await expect(toolbar).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
+
+  // Written down past the keyboard's top, the line being written stays above 「Aa」.
+  await page.keyboard.press('End');
+  for (let line = 0; line < 12; line++) await page.keyboard.press('Enter');
+  await page.keyboard.type('最后');
+  const last = editor(page).locator('.editor-line').last();
+  await expect
+    .poll(async () => (await last.boundingBox())!.y + (await last.boundingBox())!.height)
+    .toBeLessThanOrEqual((await fold.boundingBox())!.y);
+
+  // Without the keyboard nothing covers the text.
+  await editor(page).blur();
+  await expect(fold).toHaveCount(0);
+  await expect(toolbar).toHaveCount(0);
   await expect(page.locator('.save-status')).toHaveText('已保存到服务器', { timeout: 15_000 });
 });
 
@@ -399,9 +445,11 @@ test('[adr:markdown-formatting#11] FMT-12 on a phone the emoji panel takes the k
   const page = await writeToday(browser, `mdpanel-${browserName}-${run}`, {
     viewport: { width: 375, height: 740 },
     touch: true,
+    before: fakeKeyboard,
   });
   await editor(page).tap();
   await page.keyboard.type('早');
+  await page.getByRole('button', { name: '格式' }).tap();
   const toolbar = page.getByRole('toolbar', { name: '格式' });
   await toolbar.getByRole('button', { name: '表情' }).tap();
   const panel = page.getByRole('dialog', { name: '表情' });

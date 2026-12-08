@@ -1,5 +1,12 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Bold, Italic, Keyboard, List, ListTodo, Quote, Smile } from 'lucide-react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
+import { Bold, ChevronDown, Italic, Keyboard, List, ListTodo, Quote, Smile } from 'lucide-react';
 import type { FormatAction } from '../editor-binding/index.ts';
 import { cn } from '../ui/index.ts';
 
@@ -21,10 +28,12 @@ export function useCoarsePointer(): boolean {
 // The keyboard's last height seen, which the emoji panel takes over (D11).
 let lastKeyboard = 0;
 const KEYBOARD_GUESS = 300;
+/** Less than this between the window's bottom and the visual viewport's is no keyboard. */
+const KEYBOARD_MIN = 100;
 
 /** How high the emoji panel replacing the keyboard is: the keyboard's last height. */
 export function keyboardHeight(): number {
-  return lastKeyboard > 100 ? lastKeyboard : KEYBOARD_GUESS;
+  return lastKeyboard > KEYBOARD_MIN ? lastKeyboard : KEYBOARD_GUESS;
 }
 
 /** How far the on-screen keyboard reaches up from the window's bottom, by `visualViewport`. */
@@ -35,7 +44,7 @@ function useKeyboardInset(): number {
     if (!viewport) return;
     const update = () => {
       const inset = Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height);
-      if (inset > 100) lastKeyboard = inset;
+      if (inset > KEYBOARD_MIN) lastKeyboard = inset;
       setInset(inset);
     };
     update();
@@ -57,10 +66,80 @@ const BUTTONS: { label: string; action: FormatAction; Icon: typeof Bold }[] = [
   { label: '引用', action: { block: { kind: 'quote' } }, Icon: Quote },
 ];
 
+/** This device's choice to show the whole bar instead of 「Aa」 (phone-toolbar-on-demand D1). */
+const OPEN_KEY = 'between-pages:format-toolbar-open';
+
+function storedOpen(): boolean {
+  try {
+    return localStorage.getItem(OPEN_KEY) === '1';
+  } catch {
+    // Storage unavailable: folded, the default.
+    return false;
+  }
+}
+
+function storeOpen(open: boolean) {
+  try {
+    if (open) localStorage.setItem(OPEN_KEY, '1');
+    else localStorage.removeItem(OPEN_KEY);
+  } catch {
+    // Not remembered; this page still shows the choice.
+  }
+}
+
+/** The caret's box, while it is in an editable text. */
+function caretBox(): DOMRect | null {
+  const selection = document.getSelection();
+  const active = document.activeElement;
+  if (!selection?.rangeCount || !(active instanceof HTMLElement) || !active.isContentEditable)
+    return null;
+  const range = selection.getRangeAt(0).cloneRange();
+  range.collapse(false);
+  const box = range.getClientRects()[0] ?? range.getBoundingClientRect();
+  return box.height ? box : null;
+}
+
 /**
- * The bar over the phone keyboard while writing (D6): bold, italic, list, task, quote and,
- * at the right, emoji. Its buttons never take the focus, so the keyboard stays up and the
- * selection stays where it was.
+ * Keeps the caret's line above `element` (D3). The keyboard and the bar cover the bottom
+ * of the page, which the page does not make room for: room below the text while they show,
+ * and when the caret moves, or the bar appears or changes, a caret line under them is
+ * scrolled up. A caret further down, off the screen, is left where it is: the user
+ * scrolled away from it. While the emoji panel is open, the panel's entry does both.
+ */
+function useCaretAbove(element: RefObject<HTMLElement | null>, mode: string, inset: number) {
+  const covers = mode === 'folded' || mode === 'open';
+  useEffect(() => {
+    if (!covers) return;
+    const body = document.body.style;
+    const before = body.paddingBottom;
+    const bar = element.current?.getBoundingClientRect().height ?? 0;
+    body.paddingBottom = `${inset + bar + 16}px`;
+    return () => {
+      body.paddingBottom = before;
+    };
+  }, [element, covers, mode, inset]);
+  useEffect(() => {
+    if (!covers) return;
+    const lift = () => {
+      const caret = caretBox();
+      const top = element.current?.getBoundingClientRect().top;
+      if (!caret || top === undefined) return;
+      if (caret.bottom > top && caret.top < window.innerHeight)
+        window.scrollBy(0, caret.bottom - top + 8);
+    };
+    lift();
+    document.addEventListener('selectionchange', lift);
+    return () => document.removeEventListener('selectionchange', lift);
+  }, [element, covers, mode]);
+}
+
+/**
+ * The phone's format bar (markdown-formatting D6, phone-toolbar-on-demand): only while the
+ * keyboard is up or the emoji panel takes its place, nothing otherwise. Folded it is one
+ * round 「Aa」 at the right; open, a bar with 收起, bold, italic, list, task, quote and, at
+ * the right, emoji; which one this device remembers. With the emoji panel open the bar is
+ * open, without 收起. Its buttons never take the focus, so the keyboard stays up and the
+ * selection stays where it was; the caret's line is kept above it.
  */
 export function FormatToolbar({
   onFormat,
@@ -74,20 +153,62 @@ export function FormatToolbar({
   emoji?: { open: boolean; toggle(): void; disabled?: boolean } | undefined;
 }) {
   const inset = useKeyboardInset();
+  const [chosen, setChosen] = useState(storedOpen);
+  const shown = useRef<HTMLDivElement>(null);
+  const panel = above !== null && above !== undefined;
+  const mode = panel ? 'panel' : inset <= KEYBOARD_MIN ? 'none' : chosen ? 'open' : 'folded';
+  useCaretAbove(shown, mode, inset);
+  if (mode === 'none') return null;
+  const choose = (open: boolean) => {
+    setChosen(open);
+    storeOpen(open);
+  };
+  const keep = (event: PointerEvent) => event.preventDefault();
+  const button = 'flex size-10 items-center justify-center rounded-lg text-ink active:bg-accent';
+  if (mode === 'folded')
+    return (
+      <div ref={shown} className="format-toolbar fixed right-2 z-50" style={{ bottom: inset + 8 }}>
+        <button
+          type="button"
+          aria-label="格式"
+          aria-expanded="false"
+          className="flex size-9 items-center justify-center rounded-full border border-line bg-paper font-sans text-sm font-semibold text-ink shadow-md active:bg-accent"
+          onPointerDown={keep}
+          onClick={() => choose(true)}
+        >
+          Aa
+        </button>
+      </div>
+    );
   return (
     <div
+      ref={shown}
       role="toolbar"
       aria-label="格式"
       className="format-toolbar fixed inset-x-0 z-50 flex items-center gap-1 border-t border-line bg-paper/95 px-2 py-1 font-sans backdrop-blur-sm"
-      style={{ bottom: above ?? inset }}
+      style={{ bottom: panel ? above : inset }}
     >
+      {!panel && (
+        <>
+          <button
+            type="button"
+            aria-label="收起"
+            className={button}
+            onPointerDown={keep}
+            onClick={() => choose(false)}
+          >
+            <ChevronDown aria-hidden="true" className="size-5" />
+          </button>
+          <span aria-hidden="true" className="mx-0.5 h-6 w-px bg-line" />
+        </>
+      )}
       {BUTTONS.map(({ label, action, Icon }) => (
         <button
           key={label}
           type="button"
           aria-label={label}
-          className="flex size-10 items-center justify-center rounded-lg text-ink active:bg-accent"
-          onPointerDown={(event) => event.preventDefault()}
+          className={button}
+          onPointerDown={keep}
           onClick={() => onFormat(action)}
         >
           <Icon aria-hidden="true" className="size-5" />
@@ -98,11 +219,8 @@ export function FormatToolbar({
           type="button"
           aria-label={emoji.open ? '键盘' : '表情'}
           disabled={emoji.disabled}
-          className={cn(
-            'ml-auto flex size-10 items-center justify-center rounded-lg text-ink active:bg-accent',
-            'disabled:opacity-40',
-          )}
-          onPointerDown={(event) => event.preventDefault()}
+          className={cn('ml-auto', button, 'disabled:opacity-40')}
+          onPointerDown={keep}
           onClick={emoji.toggle}
         >
           {emoji.open ? (
