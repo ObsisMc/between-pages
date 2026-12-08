@@ -716,18 +716,19 @@ export function createDiarySession({
    */
   function inWindow(): Span | null {
     if (!editor || !laidOut()) return null;
-    const { view } = editor;
-    const length = view.state.doc.content.size - 2;
+    const length = editor.text().length;
     const rect = place.getBoundingClientRect();
     const seen = visibleArea();
     const top = Math.max(rect.top, seen.top);
     const bottom = Math.min(rect.bottom, seen.bottom);
     if (rect.bottom <= seen.top) return { from: length, to: length };
     if (bottom <= top) return { from: 0, to: 0 };
-    // Text index i sits at document position i + 1.
-    const from = posAt(top + 1, [rect.left + 1, rect.right - 1]) ?? 1;
+    const from = posAt(top + 1, [rect.left + 1, rect.right - 1]);
     const to = posAt(bottom - 1, [rect.right - 1, rect.left + 1]);
-    return { from: from - 1, to: (to ?? length + 1) - 1 };
+    return {
+      from: from === null ? 0 : editor.indexAt(from),
+      to: to === null ? length : editor.indexAt(to),
+    };
   }
 
   /**
@@ -838,18 +839,23 @@ export function createDiarySession({
     if (view.hasFocus()) {
       const at = view.coordsAtPos(view.state.selection.head);
       caret = at.top >= seen.top && at.bottom <= seen.bottom;
-      if (caret) index = view.state.selection.head - 1;
+      if (caret) index = editor.indexAt(view.state.selection.head);
     }
     if (index === null) {
       const rect = place.getBoundingClientRect();
       if (rect.bottom <= seen.top || rect.top >= seen.bottom) return null;
       const top = Math.max(rect.top, seen.top);
       // Above the first line, the position is before the text: its first character.
-      index = Math.max((view.posAtCoords({ left: rect.left + 1, top: top + 1 })?.pos ?? 1) - 1, 0);
+      const pos = view.posAtCoords({ left: rect.left + 1, top: top + 1 })?.pos;
+      index = pos === undefined ? 0 : editor.indexAt(pos);
     }
     if (keep) index = keep(index);
     if (index === null) return null;
-    return { anchor: editor.anchorAt(index), top: view.coordsAtPos(index + 1).top, caret };
+    return {
+      anchor: editor.anchorAt(index),
+      top: view.coordsAtPos(editor.positionOf(index)).top,
+      caret,
+    };
   }
 
   /** Scrolls so the anchor character is as far from the window's top as it was. */
@@ -857,7 +863,7 @@ export function createDiarySession({
     if (!held || !editor || !laidOut()) return;
     const index = editor.indexOfAnchor(held.anchor);
     if (index === null) return;
-    const moved = editor.view.coordsAtPos(index + 1).top - held.top;
+    const moved = editor.view.coordsAtPos(editor.positionOf(index)).top - held.top;
     if (moved) scrollDown(moved);
   }
 
@@ -886,7 +892,7 @@ export function createDiarySession({
     .catch(() => set({ phase: 'failed', failure: 'INTERNAL' }));
 
   return {
-    text: () => editor?.view.state.doc.textContent ?? '',
+    text: () => editor?.text() ?? '',
     closePage(code) {
       if (page && !state.closed && closeOn(code)) sender?.close(code);
     },
@@ -912,7 +918,9 @@ export function createDiarySession({
       if (laidOut()) {
         const seen = visibleArea();
         scrollDown(
-          editor.view.coordsAtPos(target.from + 1).top - seen.top - (seen.bottom - seen.top) / 3,
+          editor.view.coordsAtPos(editor.positionOf(target.from)).top -
+            seen.top -
+            (seen.bottom - seen.top) / 3,
         );
       }
       editor.flash(target.from, target.to);
@@ -976,10 +984,13 @@ function characterUnder(editor: EditorBinding, point: { left: number; top: numbe
   const pos = view.posAtCoords(point);
   if (!pos) return null;
   // The character on either side of the boundary returned.
-  const index = [pos.pos - 1, pos.pos - 2].find((at) => {
-    if (at < 0 || at + 2 > view.state.doc.content.size) return false;
-    if (view.state.doc.textBetween(at + 1, at + 2) === '\n') return false;
-    const rects = glyphOf(view, at)?.getClientRects() ?? [];
+  const boundary = editor.indexAt(pos.pos);
+  const length = editor.text().length;
+  const index = [boundary, boundary - 1].find((at) => {
+    if (at < 0 || at >= length) return false;
+    // A line break is the step from one line node to the next.
+    if (editor.positionOf(at + 1) - editor.positionOf(at) !== 1) return false;
+    const rects = glyphOf(editor, at)?.getClientRects() ?? [];
     return [...rects].some(
       (rect) =>
         point.left >= rect.left &&
@@ -996,15 +1007,16 @@ function characterUnder(editor: EditorBinding, point: { left: number; top: numbe
  * `coordsAtPos` at a boundary next to a round number measures that small raised widget,
  * moved into the punctuation before it.
  */
-function glyphOf(view: EditorBinding['view'], at: number): Range | null {
+function glyphOf(editor: EditorBinding, at: number): Range | null {
+  const { view } = editor;
   const range = document.createRange();
-  const after = view.domAtPos(at + 2, -1);
+  const after = view.domAtPos(editor.positionOf(at + 1), -1);
   if (after.node.nodeType === Node.TEXT_NODE && after.offset >= 1) {
     range.setStart(after.node, after.offset - 1);
     range.setEnd(after.node, after.offset);
     return range;
   }
-  const before = view.domAtPos(at + 1, 1);
+  const before = view.domAtPos(editor.positionOf(at), 1);
   if (before.node.nodeType === Node.TEXT_NODE && before.offset < before.node.textContent!.length) {
     range.setStart(before.node, before.offset);
     range.setEnd(before.node, before.offset + 1);
