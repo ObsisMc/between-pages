@@ -177,6 +177,9 @@ test('[adr:unread-and-day-page#7] [adr:unread-and-day-page#9] D7 the two editors
     ]) {
       // A refusal notice shifts the text while it shows; drags start once it has gone.
       await expect(b.locator('.refusal')).toHaveCount(0, { timeout: 10_000 });
+      // The previous drag's selection is cleared first: a press on a selection, its edge
+      // included, starts a text drag (prosemirror-view 1.44) instead of a new selection.
+      await editorIn(mine(b)).click();
       await drag(await from(), await middle(editorIn(mine(b))));
       expect(await b.evaluate(() => document.getSelection()!.toString())).not.toBe('');
       await act();
