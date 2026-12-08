@@ -49,6 +49,7 @@
 | [drop-firefox](./2026-12-04-drop-firefox.md) | 不再支持 Firefox，浏览器测试只跑 Chromium 与 WebKit | 已实现 | 技术栈 | 0/1 未开始 |
 | [markdown-formatting](./2026-12-06-markdown-formatting.md) | 文字用 Markdown 写格式：标记是写它的人的普通字符，按标准 Markdown 显示，写作时只在光标处露出 | 已实现 | 领域 | 11/14 部分 |
 | [block-markers-always-hidden](./2026-12-07-block-markers-always-hidden.md) | 写作时块级格式的标记始终隐藏（Typora 式），行内格式仍只在光标处露出 | 已采纳 | 领域 | 6/6 已完成 |
+| [phone-toolbar-on-demand](./2026-12-07-phone-toolbar-on-demand.md) | 手机格式工具栏默认收起成一个按钮，只在键盘弹起时出现 | 已采纳 | 领域 | 2/3 部分 |
 <!-- adr-index:end -->
 
 ## 原则
