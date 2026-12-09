@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { noRelationship, renderAt, signedIn, stubApi } from '../../test/render.tsx';
-import { PARTNER, SPACE, space } from '../../test/relationship.ts';
+import { ME, PARTNER, SPACE, space } from '../../test/relationship.ts';
 
 const today = new Intl.DateTimeFormat('en-CA').format(new Date());
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -198,5 +198,75 @@ describe('HomePage', () => {
     expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContainEqual(
       expect.stringContaining('/api/anniversaries'),
     );
+  });
+  it("[adr:home-anniversary-countdown#8] dresses the giver's sill for the partner's birthday 5 days away", async () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const DAY = 86_400_000;
+    const next = { startsAt: at(5 * DAY - 7_200_000), endsAt: at(6 * DAY - 7_200_000) };
+    const date = next.startsAt.slice(0, 10);
+    stubApi({
+      ...noRelationship,
+      ...bound,
+      ...lists,
+      'GET /api/me': signedIn('alice'),
+      [`GET /api/anniversaries?timezone=${encodeURIComponent(zone)}`]: () =>
+        Response.json({
+          me: { id: ME, displayName: 'alice' },
+          partner: { id: PARTNER, displayName: 'bob' },
+          readOnly: false,
+          anniversaries: [
+            {
+              id: '0d0d0d0d-0000-4000-8000-000000000001',
+              authorId: ME,
+              kind: 'birthday',
+              birthdayOf: PARTNER,
+              name: null,
+              note: null,
+              year: null,
+              month: 1,
+              day: 1,
+              dateSet: null,
+              showCount: false,
+              countSet: null,
+              reminder: 7,
+              basis: 'partner',
+              dayCount: null,
+              next: { date, ...next, type: 'yearly', years: null, count: null, daysLeft: 5 },
+              eitherSide: {
+                date,
+                type: 'yearly',
+                years: null,
+                count: null,
+                own: next,
+                partner: next,
+              },
+              due: true,
+              revision: 1,
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+              unread: null,
+              mark: 0,
+            },
+          ],
+          home: null,
+          notes: [],
+        }),
+    });
+    renderAt('/');
+    expect(await screen.findByText('5 天后')).toBeDefined();
+    // One gift, on the viewer's window: the first of the two.
+    const gift = screen.getByRole('button', { name: '看看礼物' });
+    const [mine] = document.querySelectorAll('.mascot-window');
+    expect(mine!.contains(gift)).toBe(true);
+    expect(screen.getAllByRole('button', { name: '看看礼物' })).toHaveLength(1);
+  });
+
+  it('[adr:home-anniversary-countdown#8] leaves the sills bare while unbound', async () => {
+    stubApi({ ...noRelationship, ...lists, 'GET /api/me': signedIn('alice') });
+    renderAt('/');
+    expect(await screen.findByText('还没有搭档')).toBeDefined();
+    expect(
+      screen.queryByRole('button', { name: /礼物|信封|台历|气球|蜡烛|花|小旗|派对帽|彩旗/ }),
+    ).toBeNull();
   });
 });

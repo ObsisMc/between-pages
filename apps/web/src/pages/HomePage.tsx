@@ -5,7 +5,7 @@ import { BookOpen, PenLine } from 'lucide-react';
 import { callApi } from '../api/client.ts';
 import { useMe } from '../auth/me.ts';
 import { BackupBanner } from '../backup/index.ts';
-import { HomeCountdown } from '../home-countdown/index.ts';
+import { HomeCountdown, useSills } from '../home-countdown/index.ts';
 import { MailHint } from '../mail/index.ts';
 import { pendingInvite } from '../join/index.ts';
 import { BadgePermissionCard } from '../pwa/index.ts';
@@ -19,9 +19,9 @@ import { RecentDays, type HomePerson } from './RecentDays.tsx';
 import { localToday } from '../today/index.ts';
 
 // The home (digital-paper-interface D2): the paired windows, a greeting, while bound the
-// anniversary countdown (home-anniversary-countdown D1), "继续写今天" and the partner's new
-// content, the recent dates without any diary text, and both local times with their waking
-// overlap (opening-book-home D2). Unbound, two short lines instead of the countdown and a
+// anniversary countdown (home-anniversary-countdown D1) with the sills dressed for it (D8),
+// "继续写今天" and the partner's new content, the recent dates without any diary text, and
+// both local times with their waking overlap (opening-book-home D2). Unbound, two short lines instead of the countdown and a
 // small partner card in the partner's place (opening-book-home D5); the invitation itself
 // lives under 设置 → 搭档.
 
@@ -75,6 +75,8 @@ export function HomePage() {
   const partnerAsleep =
     !!partnerZone && !!partnerClock?.sleep && asleepAt(now, partnerZone, partnerClock.sleep);
   const pokes = usePokes(bound, partnerAsleep);
+  // The sills dress for the countdown's nearest day; unbound there is neither (D8).
+  const sills = useSills(me.data?.user.id, bound);
 
   // Login always lands here; an invitation opened before signing in continues at /join.
   useEffect(() => {
@@ -145,6 +147,7 @@ export function HomePage() {
               sky: dayPeriod(now, browserZone()),
               ...pokes.mine,
               poke: { label: '戳戳或摸摸自己的团子', onPoke: pokes.pokeSelf, onPet: pokes.petSelf },
+              sill: sills.mine,
             }}
             right={
               bound
@@ -158,6 +161,7 @@ export function HomePage() {
                       onPoke: () => pokes.pokePartner(partner.name),
                       onPet: () => pokes.petPartner(partner.name),
                     },
+                    sill: sills.theirs,
                   }
                 : { tone: partner.tone ?? 2, sky: null, empty: true }
             }

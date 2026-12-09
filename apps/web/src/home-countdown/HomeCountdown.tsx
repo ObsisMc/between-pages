@@ -1,8 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
-import { callApi } from '../api/client.ts';
 import {
   basisText,
   dateOf,
@@ -15,34 +13,11 @@ import {
   titleText,
   eventText,
 } from './countdown.ts';
+import { useAnniversaries, useMinute } from './query.ts';
 
 // The home's anniversary countdown under the greeting (home-anniversary-countdown D1–D5):
 // the nearest day large, however far, then the others within 60 days as rows, folded after
 // three. The home mounts it only while the two are bound; a failed read shows nothing.
-
-/**
- * The same query the anniversaries page reads (its key and its answer), so a write there
- * refreshes the home too. Read every 5 minutes, as the home line was (D1).
- */
-const useAnniversaries = () =>
-  useQuery({
-    queryKey: ['anniversaries'],
-    queryFn: () =>
-      callApi('anniversaries', {
-        query: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
-      }),
-    refetchInterval: 300_000,
-  });
-
-/** The time, moved on every minute, so the countdown changes without a new read (D1). */
-function useMinute(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
 
 const monthDay = (iso: string) => {
   const [, m, d] = iso.split('-').map(Number);
