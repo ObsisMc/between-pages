@@ -204,8 +204,8 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
       ],
       // home-anniversary-countdown D11: the home's anniversary countdown reads the
       // anniversaries itself and knows no other feature; from the windows it takes only the
-      // names of the sill items it picks.
-      'home-countdown': ['api', 'ui', 'windows'],
+      // names of the sill items it picks; on the day it throws confetti through celebrate.
+      'home-countdown': ['api', 'ui', 'windows', 'celebrate'],
       // home-anniversary-countdown D11: the only user of canvas-confetti knows no other module.
       celebrate: [],
       // digital-paper-interface 落地顺序 2: the shadcn components know no other module.

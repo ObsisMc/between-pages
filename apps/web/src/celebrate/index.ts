@@ -1,1 +1,1 @@
-export { burstFrom, celebrate } from './confetti.ts';
+export { burstFrom, celebrate, reducedMotion } from './confetti.ts';

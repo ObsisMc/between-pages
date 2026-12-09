@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import confetti from 'canvas-confetti';
 import { renderAt, stubApi } from '../../test/render.tsx';
+import { celebrate } from '../celebrate/index.ts';
 import { HomeCountdown } from './index.ts';
 import type { CountdownAnniversary } from './countdown.ts';
 
-// The home's anniversary countdown (home-anniversary-countdown D1–D5) on fixed answers and a
-// fixed clock: what shows, in what order, and how "今天" follows the server's bounds.
+// The home's anniversary countdown (home-anniversary-countdown D1–D5, D7) on fixed answers
+// and a fixed clock: what shows, in what order, how "今天" follows the server's bounds, and
+// when the day throws confetti.
+
+// jsdom has no canvas, so the confetti library is a spy: whether confetti is thrown matters
+// here, not how it falls.
+vi.mock('canvas-confetti', () => ({ default: vi.fn(() => null) }));
 
 const ME = '6f1c1d0e-0000-4000-8000-000000000001';
 const PARTNER = '6f1c1d0e-0000-4000-8000-000000000002';
@@ -68,9 +75,9 @@ const named = (name: string, startsIn: number, daysLeft: number) =>
   anniversary({ name, startsIn, daysLeft });
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-function show(anniversaries: CountdownAnniversary[] | 'fail') {
+function show(anniversaries: CountdownAnniversary[] | 'fail', at = NOW) {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-  vi.setSystemTime(NOW);
+  vi.setSystemTime(at);
   const fetchMock = stubApi({
     [`GET /api/anniversaries?timezone=${encodeURIComponent(zone())}`]: () =>
       anniversaries === 'fail'
@@ -102,6 +109,8 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.mocked(confetti).mockClear();
+  localStorage.clear();
 });
 
 describe('HomeCountdown', () => {
@@ -283,5 +292,155 @@ describe('HomeCountdown', () => {
     await act(async () => {});
     expect(screen.queryByRole('region', { name: '纪念日倒数' })).toBeNull();
     expect(screen.queryByText(/还没有纪念日/)).toBeNull();
+  });
+});
+
+describe('the day’s confetti', () => {
+  // How many calls to the library one full-page burst makes, so a test can count bursts.
+  const perBurst = () => {
+    celebrate();
+    const n = vi.mocked(confetti).mock.calls.length;
+    vi.mocked(confetti).mockClear();
+    return n;
+  };
+  const thrown = () => vi.mocked(confetti).mock.calls.length;
+  /** The together day, on both sides from `startsIn` (by default begun 2 hours ago). */
+  const togetherDay = (startsIn = -2 * HOUR, years = 3) =>
+    anniversary(
+      { kind: 'together', name: null, startsIn, daysLeft: 0 },
+      { type: 'yearly', years, count: null },
+      { own: bounds(NOW + startsIn) },
+    );
+  const reopen = async (all: CountdownAnniversary[], at = NOW) => {
+    cleanup();
+    show(all, at);
+    await region();
+  };
+
+  it('[adr:home-anniversary-countdown#7] throws one burst the first time this device shows the day, none on reopening, and again the next year', async () => {
+    const one = perBurst();
+    const day = togetherDay();
+    show([day]);
+    expect(within(await region()).getByText('今天是在一起 3 周年')).toBeDefined();
+    expect(thrown()).toBe(one);
+    expect(localStorage.getItem(`bp-celebrated:${day.id}:${day.eitherSide.date}`)).not.toBeNull();
+    minutes(10);
+    await reopen([day], NOW + HOUR);
+    expect(thrown()).toBe(one);
+
+    // A year on, the same anniversary's next time is a new date.
+    const later = NOW + 365 * DAY;
+    const nextYear = {
+      ...day,
+      eitherSide: {
+        ...day.eitherSide,
+        date: dateIn(later),
+        years: 4,
+        own: bounds(later - 2 * HOUR),
+        partner: bounds(later - 2 * HOUR),
+      },
+    };
+    await reopen([nextYear], later);
+    expect(thrown()).toBe(2 * one);
+  });
+
+  it('[adr:home-anniversary-countdown#7] throws one burst for several days at once and records each', async () => {
+    const one = perBurst();
+    const both = [
+      togetherDay(),
+      anniversary(
+        { kind: 'birthday', birthdayOf: PARTNER, name: null, startsIn: -HOUR, daysLeft: 0 },
+        { type: 'yearly', years: null, count: null },
+        { own: bounds(NOW - HOUR) },
+      ),
+    ];
+    show(both);
+    await region();
+    expect(thrown()).toBe(one);
+    for (const a of both)
+      expect(localStorage.getItem(`bp-celebrated:${a.id}:${a.eitherSide.date}`)).toBe('1');
+  });
+
+  it('[adr:home-anniversary-countdown#7] still celebrates without storage, once while open and again on reopening', async () => {
+    const one = perBurst();
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new DOMException('denied', 'SecurityError');
+      },
+      setItem: () => {
+        throw new DOMException('denied', 'SecurityError');
+      },
+      clear: () => {},
+    });
+    const day = togetherDay();
+    show([day]);
+    await region();
+    expect(thrown()).toBe(one);
+    minutes(3);
+    expect(thrown()).toBe(one);
+    await reopen([day]);
+    expect(thrown()).toBe(2 * one);
+  });
+
+  it('[adr:home-anniversary-countdown#7] celebrates a day that begins while the home stays open, once', async () => {
+    const one = perBurst();
+    show([togetherDay(30 * 60_000)]);
+    const block = await region();
+    expect(within(block).getByText('不到 1 小时')).toBeDefined();
+    expect(thrown()).toBe(0);
+    minutes(30);
+    expect(within(block).getByText('今天')).toBeDefined();
+    expect(thrown()).toBe(one);
+    minutes(5);
+    expect(thrown()).toBe(one);
+  });
+
+  it('waits for a hidden page to be seen before celebrating', async () => {
+    const one = perBurst();
+    let state: DocumentVisibilityState = 'hidden';
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state);
+    try {
+      show([togetherDay()]);
+      await region();
+      minutes(2);
+      expect(thrown()).toBe(0);
+      state = 'visible';
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(thrown()).toBe(one);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it('[adr:home-anniversary-countdown#6] throws more with "撒花" all day, sending no request', async () => {
+    const one = perBurst();
+    const fetchMock = show([togetherDay()]);
+    const block = await region();
+    const sent = fetchMock.mock.calls.length;
+    vi.mocked(confetti).mockClear();
+    fireEvent.click(within(block).getByRole('button', { name: '撒花' }));
+    fireEvent.click(within(block).getByRole('button', { name: '撒花' }));
+    expect(thrown()).toBe(2 * one);
+    expect(fetchMock.mock.calls.length).toBe(sent);
+  });
+
+  it('offers no "撒花" before the day', async () => {
+    show([named('认识', 3 * DAY, 3)]);
+    expect(within(await region()).queryByRole('button', { name: '撒花' })).toBeNull();
+    expect(thrown()).toBe(0);
+  });
+
+  it('[adr:home-anniversary-countdown#10] throws nothing and offers no "撒花" under reduced motion', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+    }));
+    show([togetherDay()]);
+    const block = await region();
+    expect(within(block).getByText('今天')).toBeDefined();
+    minutes(2);
+    expect(within(block).queryByRole('button', { name: '撒花' })).toBeNull();
+    expect(confetti).not.toHaveBeenCalled();
   });
 });
