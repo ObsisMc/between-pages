@@ -164,4 +164,39 @@ describe('HomePage', () => {
     expect(await screen.findByText('TA 那边')).toBeDefined();
     expect(screen.queryByText(/邀请/)).toBeNull();
   });
+
+  it('[adr:home-anniversary-countdown#1] puts the countdown between the greeting and the buttons while bound, and reads no anniversaries unbound', async () => {
+    const anniversaries = `GET /api/anniversaries?timezone=${encodeURIComponent(zone)}`;
+    stubApi({
+      ...noRelationship,
+      ...bound,
+      ...lists,
+      'GET /api/me': signedIn('alice'),
+      [anniversaries]: () =>
+        Response.json({
+          me: { id: '6f1c1d0e-0000-4000-8000-000000000001', displayName: 'alice' },
+          partner: { id: PARTNER, displayName: 'bob' },
+          readOnly: false,
+          anniversaries: [],
+          home: null,
+          notes: [],
+        }),
+    });
+    renderAt('/');
+    const first = await screen.findByRole('link', { name: '记下第一天' });
+    const greeting = screen.getByRole('heading', { level: 1 });
+    const write = screen.getByRole('link', { name: '继续写今天' });
+    const follows = (a: Node, b: Node) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(greeting, first) && follows(first, write)).toBe(true);
+    cleanup();
+
+    const fetchMock = stubApi({ ...noRelationship, ...lists, 'GET /api/me': signedIn('alice') });
+    renderAt('/');
+    expect(await screen.findByText('还没有搭档')).toBeDefined();
+    expect(screen.getByText(/先写给自己，也可以邀请 TA 一起。/)).toBeDefined();
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContainEqual(
+      expect.stringContaining('/api/anniversaries'),
+    );
+  });
 });

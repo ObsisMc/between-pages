@@ -1,12 +1,5 @@
 import { Link } from 'react-router';
-import { homeLine } from './anniversary-line.ts';
-import {
-  browserZone,
-  useClocks,
-  useHomeAnniversary,
-  useNow,
-  useTimezoneReport,
-} from './queries.ts';
+import { browserZone, useClocks, useNow, useTimezoneReport } from './queries.ts';
 import { asleepAt, localParts, localToInstant, type Sleep } from '@between-pages/time';
 import {
   awakeTogether,
@@ -20,8 +13,9 @@ import {
 import './home-clocks.css';
 
 // The home page's time area (opening-book-home D2, D5): the viewer's clock, and while the
-// two are bound the partner's, today's shared awake hours on a timeline with "现在", and the
-// anniversary line (anniversaries D3). Unbound, or after unbinding, nothing of the partner.
+// two are bound the partner's and today's shared awake hours on a timeline with "现在".
+// Unbound, or after unbinding, nothing of the partner. Anniversaries are the home
+// countdown's (home-anniversary-countdown D2).
 
 export const PERIOD_TEXT: Record<DayPeriod, string> = {
   dawn: '清晨',
@@ -29,25 +23,6 @@ export const PERIOD_TEXT: Record<DayPeriod, string> = {
   dusk: '傍晚',
   night: '夜里',
 };
-
-/** Counts down by the minute in the last day (partner-local-dates D3). */
-function AnniversaryLine() {
-  const found = useHomeAnniversary().data;
-  const now = useNow(60_000);
-  const line = found && homeLine(found.home, found.me, now);
-  if (!found || !line) return null;
-  return (
-    <p className="anniversary-line">
-      <Link to={`/anniversaries/${found.home.id}`}>{line.text}</Link>
-      {line.wishes && (
-        <>
-          {' · '}
-          <Link to="/wishes">看看 TA 的心愿</Link>
-        </>
-      )}
-    </p>
-  );
-}
 
 function Clock({
   who,
@@ -176,7 +151,6 @@ export function HomeClocks() {
           ))}
       </div>
       {partner && <AwakeTogether now={now} zone={zone} people={[me, partner]} />}
-      {partner && <AnniversaryLine />}
     </section>
   );
 }

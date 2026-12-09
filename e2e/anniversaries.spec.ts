@@ -2,10 +2,10 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { devLogin } from './login.ts';
 
 // Anniversaries through the real stack, each person in a browser of their own zone
-// (anniversaries D3, partner-local-dates D1, D4): A is at UTC−11, B at UTC+14, so B's today
-// is always a day or two ahead of A's. A records B's birthday on B's today; A's home strip
-// says it is today on B's side, and a gift B gets is dated on B's side and can be filed
-// under that birthday. Names carry the browser and a per-run suffix.
+// (anniversaries D3, partner-local-dates D1, D4, home-anniversary-countdown D3): A is at
+// UTC−11, B at UTC+14, so B's today is always a day or two ahead of A's. A records B's
+// birthday on B's today and a day on A's own today; A's home countdown says each is today,
+// on whose side, and a gift B gets is dated on B's side and can be filed under that birthday. Names carry the browser and a per-run suffix.
 const run = Date.now().toString(36);
 
 // Contexts opened with browser.newContext() outlive the test on the worker's browser, and
@@ -27,7 +27,7 @@ async function signedIn(browser: Browser, name: string, timezoneId: string): Pro
 
 const todayIn = (zone: string) => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format();
 
-test('[adr:partner-local-dates#1] [adr:partner-local-dates#5] the partner’s birthday is today on their side, and their gift is dated there', async ({
+test('[adr:partner-local-dates#1] [adr:partner-local-dates#5] [adr:home-anniversary-countdown#2] the partner’s birthday is today on their side, a day on one’s own side is today too, and the gift is dated on theirs', async ({
   browser,
   browserName,
 }) => {
@@ -58,9 +58,25 @@ test('[adr:partner-local-dates#1] [adr:partner-local-dates#5] the partner’s bi
   await expect(a.locator('li.anniversary')).toContainText(`${name('b')} 的生日`);
   await expect(a.locator('li.anniversary')).toContainText('就是今天 · 按 TA 那边的日期');
 
+  // A day met four years ago on A's today (so a 29 February stays a real day): over on
+  // B's side already, so the list counts to next year, while A's own side is still on it.
+  const met = todayIn(BEHIND).replace(/^\d+/, (year) => String(Number(year) - 4));
+  await a.getByRole('button', { name: '记下一天' }).click();
+  await a.getByRole('dialog').getByLabel('种类').selectOption({ label: '其他' });
+  await a.getByRole('dialog').getByLabel('名称').fill('初见');
+  await a.getByRole('dialog').getByLabel('日期').fill(met);
+  await a.getByRole('button', { name: '记下', exact: true }).click();
+  await expect(a.getByRole('dialog')).toHaveCount(0);
+  await expect(a.locator('li.anniversary', { hasText: '初见' })).toContainText('5 周年');
+
+  // A's home: B's birthday is today on B's side, the day met today on A's, with its years.
   await a.goto('/');
-  await expect(a.getByRole('link', { name: '今天是 TA 的生日（按 TA 那边的日期）' })).toBeVisible();
-  await expect(a.getByRole('link', { name: '看看 TA 的心愿' })).toBeVisible();
+  const countdown = a.getByRole('region', { name: '纪念日倒数' });
+  await expect(countdown.locator('p').first()).toHaveText('今天');
+  await expect(countdown.getByRole('link', { name: '今天是 TA 的生日' })).toBeVisible();
+  await expect(countdown.getByText(/按 TA 那边的日期/)).toBeVisible();
+  await expect(countdown.getByRole('link', { name: '看看 TA 的心愿' })).toBeVisible();
+  await expect(countdown.getByRole('link', { name: /初见 4 周年\s*今天/ })).toBeVisible();
 
   // A surprise from A reaches B dated on B's side, filed under B's birthday.
   await a.goto('/wishes');
