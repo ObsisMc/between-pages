@@ -1,7 +1,7 @@
 // Calendar rules of anniversaries (anniversaries D1–D3), counted in one basis zone
 // (partner-local-dates D1); the zone and day math itself is `@between-pages/time`.
 
-import { addDays, daysBetween, type LocalDate } from '@between-pages/time';
+import { addDays, dateIn, daysBetween, startOf, type LocalDate } from '@between-pages/time';
 
 export type Repeating = {
   year: number | null;
@@ -58,6 +58,36 @@ export function nextOccurrence(a: Repeating, today: LocalDate): Occurrence {
   const count = nextRound(Math.max(1, daysBetween(start, today) + 1));
   const round = addDays(start, count - 1);
   return daysBetween(round, date) > 0 ? { date: round, type: 'count', years: null, count } : yearly;
+}
+
+/** One local date's bounds as instants (ms). */
+export type DayBounds = { startsAt: number; endsAt: number };
+export type EitherSide = Occurrence & { own: DayBounds; partner: DayBounds | null };
+
+const boundsIn = (date: LocalDate, zone: string): DayBounds => ({
+  startsAt: startOf(date, zone),
+  endsAt: startOf(addDays(date, 1), zone),
+});
+
+/**
+ * The nearest day not yet over on at least one side (home-anniversary-countdown D3): each
+ * side's next day from its own today, the earlier taken, bounded in both zones. Without a
+ * partner zone only the caller's side counts, so `partner` is null.
+ */
+export function eitherSide(
+  a: Repeating,
+  now: number,
+  zone: string,
+  partnerZone: string | null,
+): EitherSide {
+  const own = nextOccurrence(a, dateIn(now, zone));
+  const theirs = partnerZone === null ? own : nextOccurrence(a, dateIn(now, partnerZone));
+  const day = daysBetween(theirs.date, own.date) > 0 ? theirs : own;
+  return {
+    ...day,
+    own: boundsIn(day.date, zone),
+    partner: partnerZone === null ? null : boundsIn(day.date, partnerZone),
+  };
 }
 
 /** The anniversary's day in every year from `first` to `last`, newest first (D5). */
