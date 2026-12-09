@@ -55,6 +55,7 @@ const theirs = (excerpt: string, unread: boolean) => ({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('HomePage', () => {
@@ -268,5 +269,33 @@ describe('HomePage', () => {
     expect(
       screen.queryByRole('button', { name: /礼物|信封|台历|气球|蜡烛|花|小旗|派对帽|彩旗/ }),
     ).toBeNull();
+  });
+
+  it('[adr:home-anniversary-countdown#9] brings a drawn animal to one window only, the viewer’s own while unbound', async () => {
+    // A constant draw of 0.6: an animal comes (< 3/4), a dog, on the partner's window (≥ 1/2).
+    vi.spyOn(Math, 'random').mockReturnValue(0.6);
+    stubApi({ ...noRelationship, ...bound, ...lists, 'GET /api/me': signedIn('alice') });
+    renderAt('/');
+    expect(await screen.findByText('TA 那边')).toBeDefined();
+    const windows = () => [...document.querySelectorAll('.mascot-window')];
+    await waitFor(() =>
+      expect(windows()[1]!.querySelector('button[aria-label="摸摸小狗"]')).not.toBeNull(),
+    );
+    expect(screen.getAllByRole('button', { name: /摸摸猫咪|摸摸小狗|逗逗小鸟/ })).toHaveLength(1);
+    cleanup();
+
+    stubApi({ ...noRelationship, ...lists, 'GET /api/me': signedIn('alice') });
+    renderAt('/');
+    expect(await screen.findByText('还没有搭档')).toBeDefined();
+    expect(screen.getAllByRole('button', { name: /摸摸猫咪|摸摸小狗|逗逗小鸟/ })).toHaveLength(1);
+    expect(windows()[0]!.querySelector('button[aria-label="摸摸小狗"]')).not.toBeNull();
+  });
+
+  it('brings no animal on a draw of nobody', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    stubApi({ ...noRelationship, ...bound, ...lists, 'GET /api/me': signedIn('alice') });
+    renderAt('/');
+    expect(await screen.findByText('TA 那边')).toBeDefined();
+    expect(screen.queryByRole('button', { name: /摸摸猫咪|摸摸小狗|逗逗小鸟/ })).toBeNull();
   });
 });

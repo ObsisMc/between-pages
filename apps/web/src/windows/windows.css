@@ -329,6 +329,102 @@
   }
 }
 
+/* A woken visitor (home-anniversary-countdown D9): a cat's tail and ears, a dog's ears, a
+   bird's hop and wing, each a few beats and still again. Every part turns on its own root. */
+.visitor-tail,
+.visitor-tail-up,
+.visitor-ear-l,
+.visitor-ear-r,
+.visitor-flop-l,
+.visitor-flop-r,
+.visitor-wing,
+.visitor-hop {
+  transform-box: fill-box;
+}
+
+.visitor-tail {
+  transform-origin: 0 0;
+  animation: visitor-tail 0.5s ease-in-out 4 alternate;
+}
+@keyframes visitor-tail {
+  to {
+    transform: rotate(-22deg);
+  }
+}
+
+/* Hinged where the tail leaves the body, at the bottom of its box. */
+.visitor-tail-up {
+  transform-origin: 0 95%;
+  animation: visitor-tail-up 0.5s ease-in-out 4 alternate;
+}
+@keyframes visitor-tail-up {
+  to {
+    transform: rotate(16deg);
+  }
+}
+
+/* A pricked ear turns at its base; a floppy one where it hangs from the head, so it flaps
+   outward. */
+.visitor-ear-l,
+.visitor-ear-r {
+  transform-origin: 50% 80%;
+  animation: visitor-ear-l 0.18s ease-in-out 4 alternate;
+}
+.visitor-ear-r {
+  animation-name: visitor-ear-r;
+}
+@keyframes visitor-ear-l {
+  to {
+    transform: rotate(-12deg);
+  }
+}
+@keyframes visitor-ear-r {
+  to {
+    transform: rotate(12deg);
+  }
+}
+
+.visitor-flop-l,
+.visitor-flop-r {
+  transform-origin: 70% 4%;
+  animation: visitor-flop-l 0.22s ease-in-out 4 alternate;
+}
+.visitor-flop-r {
+  transform-origin: 30% 4%;
+  animation-name: visitor-flop-r;
+}
+@keyframes visitor-flop-l {
+  to {
+    transform: rotate(16deg);
+  }
+}
+@keyframes visitor-flop-r {
+  to {
+    transform: rotate(-16deg);
+  }
+}
+
+/* Hinged at the shoulder, the wing's front end next to the head. */
+.visitor-wing {
+  transform-origin: 100% 70%;
+  animation: visitor-wing 0.14s ease-in-out 8 alternate;
+}
+@keyframes visitor-wing {
+  to {
+    transform: rotate(35deg);
+  }
+}
+
+.visitor-hop {
+  transform-origin: 50% 100%;
+  animation: visitor-hop 0.6s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+@keyframes visitor-hop {
+  40% {
+    transform: translateY(-6px) scale(1.04, 0.96);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mascot-window * {
     animation: none !important;

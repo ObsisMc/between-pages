@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
 import { BookOpen, PenLine } from 'lucide-react';
@@ -16,14 +16,16 @@ import { browserZone, dayPeriod, HomeClocks, useClocks, useNow } from '../two-cl
 import { Button } from '../ui/index.ts';
 import { PairedWindows } from '../windows/index.ts';
 import { RecentDays, type HomePerson } from './RecentDays.tsx';
+import { drawVisit, placeVisit, previewVisit } from './visitor.ts';
 import { localToday } from '../today/index.ts';
 
 // The home (digital-paper-interface D2): the paired windows, a greeting, while bound the
-// anniversary countdown (home-anniversary-countdown D1) with the sills dressed for it (D8),
-// "继续写今天" and the partner's new content, the recent dates without any diary text, and
-// both local times with their waking overlap (opening-book-home D2). Unbound, two short lines instead of the countdown and a
-// small partner card in the partner's place (opening-book-home D5); the invitation itself
-// lives under 设置 → 搭档.
+// anniversary countdown (home-anniversary-countdown D1) with the sills dressed for it (D8)
+// and now and then an animal on one window (D9), "继续写今天" and the partner's new content,
+// the recent dates without any diary text, and both local times with their waking overlap
+// (opening-book-home D2). Unbound, two short lines instead of the countdown and a small
+// partner card in the partner's place (opening-book-home D5); the invitation itself lives
+// under 设置 → 搭档.
 
 const dateLine = (now: number) => {
   const part = Object.fromEntries(
@@ -77,6 +79,16 @@ export function HomePage() {
   const pokes = usePokes(bound, partnerAsleep);
   // The sills dress for the countdown's nearest day; unbound there is neither (D8).
   const sills = useSills(me.data?.user.id, bound);
+  // This visit's animal, drawn once per mount and kept on this device (D9, D10).
+  const [visit] = useState(() => {
+    // `import.meta.env.DEV` is false in production builds, which drop the preview entirely.
+    if (import.meta.env.DEV) {
+      const preview = previewVisit(window.location.search, Math.random);
+      if (preview) return preview;
+    }
+    return drawVisit(Math.random);
+  });
+  const visitors = placeVisit(visit, bound);
 
   // Login always lands here; an invitation opened before signing in continues at /join.
   useEffect(() => {
@@ -140,7 +152,8 @@ export function HomePage() {
             )}
           </div>
         </div>
-        <div className="mx-auto w-full max-w-md">
+        {/* Wide, room above the arches for a visitor sitting on one (D9). */}
+        <div className="mx-auto w-full max-w-md md:pt-6">
           <PairedWindows
             left={{
               tone: self.tone ?? 1,
@@ -148,6 +161,7 @@ export function HomePage() {
               ...pokes.mine,
               poke: { label: '戳戳或摸摸自己的团子', onPoke: pokes.pokeSelf, onPet: pokes.petSelf },
               sill: sills.mine,
+              visitor: visitors.mine,
             }}
             right={
               bound
@@ -162,6 +176,7 @@ export function HomePage() {
                       onPet: () => pokes.petPartner(partner.name),
                     },
                     sill: sills.theirs,
+                    visitor: visitors.theirs,
                   }
                 : { tone: partner.tone ?? 2, sky: null, empty: true }
             }
