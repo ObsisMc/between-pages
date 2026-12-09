@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import { MascotBody, MascotShadow, type MascotMood, type MascotTone } from '../avatar/index.ts';
 import {
   PartyHat,
@@ -109,6 +109,19 @@ function Window({ side }: { side: WindowSide }) {
   const petting = useRef(false);
   const swallowClick = useRef(false);
   const still = reducedMotion();
+  // The timers that end a bubble or a wake-up; none outlives the window.
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
+  const later = (fn: () => void, ms: number) => {
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
+      fn();
+    }, ms);
+    timers.current.add(timer);
+  };
   // A tapped item's or visitor's bubble; it covers the mascot's own until it fades. A
   // visitor's sits `high`, beside the arch it is on.
   const [said, setSaid] = useState<{ text: string; at: number; high: boolean } | null>(null);
@@ -116,7 +129,7 @@ function Window({ side }: { side: WindowSide }) {
   const say = (text: string, high = false) => {
     const at = ++says.current;
     setSaid({ text, at, high });
-    setTimeout(() => setSaid((s) => (s?.at === at ? null : s)), SAY_MS);
+    later(() => setSaid((s) => (s?.at === at ? null : s)), SAY_MS);
   };
   const sill = side.empty ? undefined : side.sill;
   const { fx, tap } = useSillTaps(sill?.number ?? 0, still, say);
@@ -128,7 +141,7 @@ function Window({ side }: { side: WindowSide }) {
     const at = ++wakes.current;
     setAwake(at);
     say(visitorSound[kind], true);
-    setTimeout(() => setAwake((a) => (a === at ? 0 : a)), AWAKE_MS);
+    later(() => setAwake((a) => (a === at ? 0 : a)), AWAKE_MS);
   };
 
   const addHeart = (event: PointerEvent) => {

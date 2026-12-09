@@ -88,7 +88,9 @@ export function HomePage() {
     }
     return drawVisit(Math.random);
   });
-  const visitors = placeVisit(visit, bound);
+  // Placed only once the binding has answered, so the animal comes once, to the window it
+  // drew, rather than to the viewer's while the binding is still loading.
+  const visitors = placeVisit(binding.isPending ? null : visit, bound);
 
   // Login always lands here; an invitation opened before signing in continues at /join.
   useEffect(() => {

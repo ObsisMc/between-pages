@@ -291,6 +291,34 @@ describe('HomePage', () => {
     expect(windows()[0]!.querySelector('button[aria-label="摸摸小狗"]')).not.toBeNull();
   });
 
+  it('[adr:home-anniversary-countdown#9] brings the animal only once the binding has answered, straight to the window it drew', async () => {
+    // A dog on the partner's window (see above); the binding answers only when released.
+    vi.spyOn(Math, 'random').mockReturnValue(0.6);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    stubApi({
+      ...noRelationship,
+      ...bound,
+      ...lists,
+      'GET /api/me': signedIn('alice'),
+      'GET /api/binding': async () => {
+        await held;
+        return bound['GET /api/binding']();
+      },
+    });
+    renderAt('/');
+    expect(await screen.findByRole('heading', { level: 1 })).toBeDefined();
+    expect(document.querySelectorAll('.mascot-window')).toHaveLength(2);
+    const animals = () => screen.queryAllByRole('button', { name: /摸摸猫咪|摸摸小狗|逗逗小鸟/ });
+    expect(animals()).toEqual([]);
+
+    release();
+    expect(await screen.findByText('TA 那边')).toBeDefined();
+    await waitFor(() => expect(animals()).toHaveLength(1));
+    const [, theirs] = document.querySelectorAll('.mascot-window');
+    expect(theirs!.contains(animals()[0]!)).toBe(true);
+  });
+
   it('brings no animal on a draw of nobody', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.9);
     stubApi({ ...noRelationship, ...bound, ...lists, 'GET /api/me': signedIn('alice') });
