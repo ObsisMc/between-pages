@@ -1,6 +1,6 @@
 # 首页大字倒数最近的纪念日并列出 60 天内的其余纪念日，任一边到了那天就算当天，窗台随之摆小物件，偶尔有小动物来访
 
-- 状态：提议
+- 状态：已采纳
 - 日期：2026-12-09
 - 决策者：Ray
 - 范围：领域
@@ -243,7 +243,7 @@ eitherSide: {
 
 ## 落地顺序
 
-1. **本 ADR 单独一个 PR，以"提议"评审**，Ray 采纳后合并（状态改为已采纳，architecture.md 的 Current decisions 同步）。
+1. **本 ADR 单独一个 PR（#160）**，Ray 于 2026-12-09 采纳并合并，architecture.md 的 Current decisions 同步。
 2. **PR 1 倒数**（`feat`）：契约加 `eitherSide`、服务端 `dates.ts` 计算、`npm run openapi`；网页新单元 `home-countdown`（D1–D6），主页接入、两个按钮的排法，删去 `two-clocks` 的纪念日一行；依赖方向规则与 README。删去那一行时，它的测试里标着 `[adr:anniversaries#5]`、`[adr:partner-local-dates#1]`、`[adr:partner-local-dates#4]` 的（`two-clocks` 的组件测试与 `e2e/anniversaries.spec.ts` 里首页那一步）改为验证倒数并改标本文的编号，不让对应的覆盖悄悄消失。完成条件：不变量 1–5 有测试；从此主页显示倒数。
 3. **PR 2 窗台物件**（叠在 PR 1 上）：新单元 `celebrate` 与 canvas-confetti 依赖（物件的点击要撒彩纸），`windows` 画物件与点击，`home-countdown` 选物件（D8）。完成条件：不变量 6、8 与 10 的物件部分有测试；从此窗台随纪念日布置。
 4. **PR 3 当天撒花**（叠在 PR 2 上）：当天自动撒一次与"撒花"按钮（D7）。完成条件：不变量 7 与 10 的撒花部分有测试。
