@@ -50,6 +50,7 @@
 | [markdown-formatting](./2026-12-06-markdown-formatting.md) | 文字用 Markdown 写格式：标记是写它的人的普通字符，按标准 Markdown 显示，写作时只在光标处露出 | 已实现 | 领域 | 11/14 部分 |
 | [block-markers-always-hidden](./2026-12-07-block-markers-always-hidden.md) | 写作时块级格式的标记始终隐藏（Typora 式），行内格式仍只在光标处露出 | 已实现 | 领域 | 6/6 已完成 |
 | [phone-toolbar-on-demand](./2026-12-07-phone-toolbar-on-demand.md) | 手机格式工具栏默认收起成一个按钮，只在键盘弹起时出现 | 已实现 | 领域 | 3/4 部分 |
+| [home-anniversary-countdown](./2026-12-09-home-anniversary-countdown.md) | 首页大字倒数最近的纪念日并列出 60 天内的其余纪念日，任一边到了那天就算当天，窗台随之摆小物件，偶尔有小动物来访 | 已采纳 | 领域 | 0/10 未开始 |
 <!-- adr-index:end -->
 
 ## 原则
