@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import { MascotBody, MascotShadow, type MascotMood, type MascotTone } from '../avatar/index.ts';
 import {
   PartyHat,
@@ -9,6 +9,7 @@ import {
   type Sill,
   type SillFx,
 } from './SillItems.tsx';
+import { VISITOR_HIT, VisitorArt, visitorLabel, visitorSound, type Visitor } from './Visitors.tsx';
 import './windows.css';
 
 // The paired windows (digital-paper-interface D4): frame, sill, sky, light and mascot are
@@ -40,10 +41,14 @@ export type WindowSide = {
   poke?: { label: string; onPoke: () => void; onPet: () => void } | null;
   /** What the sill carries for a coming day; each item is a button (home-anniversary-countdown D8). */
   sill?: Sill;
+  /** An animal on top of the arch; a tap wakes it (home-anniversary-countdown D9). */
+  visitor?: Visitor | null;
 };
 
-/** How long an item's bubble stays. */
+/** How long an item's or a visitor's bubble stays. */
 const SAY_MS = 1800;
+/** How long a woken visitor stays awake. */
+const AWAKE_MS = 2600;
 
 /** Read on every render: a window redraws on each tap, so a changed setting applies at once. */
 const reducedMotion = () =>
@@ -104,16 +109,40 @@ function Window({ side }: { side: WindowSide }) {
   const petting = useRef(false);
   const swallowClick = useRef(false);
   const still = reducedMotion();
-  // A tapped item's bubble; it covers the mascot's own until it fades.
-  const [said, setSaid] = useState<{ text: string; at: number } | null>(null);
+  // The timers that end a bubble or a wake-up; none outlives the window.
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
+  const later = (fn: () => void, ms: number) => {
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
+      fn();
+    }, ms);
+    timers.current.add(timer);
+  };
+  // A tapped item's or visitor's bubble; it covers the mascot's own until it fades. A
+  // visitor's sits `high`, beside the arch it is on.
+  const [said, setSaid] = useState<{ text: string; at: number; high: boolean } | null>(null);
   const says = useRef(0);
-  const say = (text: string) => {
+  const say = (text: string, high = false) => {
     const at = ++says.current;
-    setSaid({ text, at });
-    setTimeout(() => setSaid((s) => (s?.at === at ? null : s)), SAY_MS);
+    setSaid({ text, at, high });
+    later(() => setSaid((s) => (s?.at === at ? null : s)), SAY_MS);
   };
   const sill = side.empty ? undefined : side.sill;
   const { fx, tap } = useSillTaps(sill?.number ?? 0, still, say);
+  const visitor = side.empty ? null : (side.visitor ?? null);
+  // Numbers each wake-up from 1, so a new one restarts the animal's motions; 0 is asleep.
+  const [awake, setAwake] = useState(0);
+  const wakes = useRef(0);
+  const wake = (kind: Visitor['kind']) => {
+    const at = ++wakes.current;
+    setAwake(at);
+    say(visitorSound[kind], true);
+    later(() => setAwake((a) => (a === at ? 0 : a)), AWAKE_MS);
+  };
 
   const addHeart = (event: PointerEvent) => {
     const rect = box.current!.getBoundingClientRect();
@@ -164,6 +193,8 @@ function Window({ side }: { side: WindowSide }) {
         sill={sill}
         fx={fx}
         still={still}
+        visitor={visitor}
+        awake={awake}
       />
       {hearts.map((heart) => (
         <span
@@ -178,7 +209,7 @@ function Window({ side }: { side: WindowSide }) {
       {(said?.text ?? side.bubble) && (
         <p
           key={said ? said.at : side.bubble!}
-          className="mascot-bubble pointer-events-none absolute top-[44%] left-1/2 z-10 -translate-x-1/2 rounded-full border border-line bg-paper px-3 py-1 text-sm whitespace-nowrap text-ink shadow-sm"
+          className={`mascot-bubble pointer-events-none absolute ${said?.high ? '-top-[4%] left-[84%]' : 'top-[44%] left-1/2'} z-10 -translate-x-1/2 rounded-full border border-line bg-paper px-3 py-1 text-sm whitespace-nowrap text-ink shadow-sm`}
         >
           {said?.text ?? side.bubble}
         </p>
@@ -207,6 +238,14 @@ function Window({ side }: { side: WindowSide }) {
           className={`absolute z-[5] cursor-pointer rounded-xl border-0 bg-transparent p-0 shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${SILL_HIT[item]}`}
         />
       ))}
+      {visitor && (
+        <button
+          type="button"
+          aria-label={visitorLabel[visitor.kind]}
+          onClick={() => wake(visitor.kind)}
+          className={`absolute z-[5] cursor-pointer rounded-xl border-0 bg-transparent p-0 shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${VISITOR_HIT}`}
+        />
+      )}
     </div>
   );
 }
@@ -217,19 +256,23 @@ function WindowArt({
   sill,
   fx,
   still,
+  visitor,
+  awake,
 }: {
   side: WindowSide;
   pet: Pet;
   sill: Sill | undefined;
   fx: SillFx;
   still: boolean;
+  visitor: Visitor | null;
+  awake: number;
 }) {
   const id = useId();
   const frame = FRAME[side.tone === null ? 'none' : (String(side.tone) as '1' | '2')];
   const sky = side.sky ?? 'day';
   const [skyTop, skyBottom] = SKY[sky];
   return (
-    // Visible overflow lets a balloon float off above the arch.
+    // Visible overflow lets a balloon float off above the arch and a visitor sit on it.
     <svg
       viewBox="0 0 200 272"
       className="h-auto w-full overflow-visible"
@@ -332,6 +375,7 @@ function WindowArt({
           </g>
         )}
         {sill && <SillArt sill={sill} fx={fx} still={still} />}
+        {visitor && <VisitorArt visitor={visitor} awake={awake} still={still} />}
         {!side.empty && side.mood === 'asleep' && (
           <g className="mascot-zzz" fill="#7b6a5c" fontFamily="var(--font-serif)">
             <text x="138" y="180" fontSize="14">
