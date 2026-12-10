@@ -21,7 +21,7 @@ import {
   type ReminderStore,
 } from '../store/anniversaries.ts';
 import { addDays, dateIn, daysBetween, isoDate, startOf } from '@between-pages/time';
-import { dayCount, nextOccurrence, years } from './dates.ts';
+import { dayCount, eitherSide, nextOccurrence, years, type DayBounds } from './dates.ts';
 
 // Anniversaries (anniversaries ADR), written only through space-records. Every date is
 // counted in its basis zone (partner-local-dates D1, D2): the caller's own birthday in the
@@ -54,6 +54,11 @@ function basisOf(row: AnniversaryRow, viewer: string, clock: Clock) {
     : { basis: 'unknown' as const, zone: clock.zone };
 }
 
+const instants = (b: DayBounds) => ({
+  startsAt: new Date(b.startsAt).toISOString(),
+  endsAt: new Date(b.endsAt).toISOString(),
+});
+
 function body(
   row: AnniversaryRow,
   viewer: string,
@@ -65,6 +70,7 @@ function body(
   const today = dateIn(clock.now.getTime(), zone);
   const next = nextOccurrence(row, today);
   const daysLeft = daysBetween(today, next.date);
+  const either = eitherSide(row, clock.now.getTime(), clock.zone, clock.partnerZone);
   return {
     id: row.id,
     authorId: row.authorId,
@@ -89,6 +95,14 @@ function body(
       years: next.years,
       count: next.count,
       daysLeft,
+    },
+    eitherSide: {
+      date: isoDate(either.date),
+      type: either.type,
+      years: either.years,
+      count: either.count,
+      own: instants(either.own),
+      partner: either.partner && instants(either.partner),
     },
     due: reminder !== null && daysLeft <= reminder,
     revision: row.revision,

@@ -197,6 +197,7 @@ export {
   DateBasis,
   EditAnniversaryRequest,
   Occurrence,
+  EitherSide,
   ReminderDays,
   SaveReminderRequest,
   SetAnniversaryCountRequest,

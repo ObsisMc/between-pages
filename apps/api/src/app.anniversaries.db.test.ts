@@ -293,6 +293,45 @@ describe.runIf(testDatabaseUrl)('anniversaries', () => {
     expect({ ...unbound, unread: null, mark: 0 }).toEqual({ ...silent, unread: null, mark: 0 });
   });
 
+  it('[adr:home-anniversary-countdown#2] [adr:home-anniversary-countdown#4] each one also gives the day that is still on at least one side, bounded on both, without the partner’s zone', async () => {
+    const { a, b, binding } = await pair();
+    await reportZone(a, BEHIND);
+    await reportZone(b, AHEAD);
+    const aToday = todayIn(BEHIND);
+    const bToday = todayIn(AHEAD);
+    const now = Date.now();
+    const within = (bounds: { startsAt: string; endsAt: string } | null) =>
+      !!bounds && Date.parse(bounds.startsAt) <= now && now < Date.parse(bounds.endsAt);
+    // A day on A's today has already ended on B's side, a day or two ahead.
+    const met = await created(a, { kind: 'other', name: '认识', ...aToday, year: 2020 }, BEHIND);
+    expect(met.next).toMatchObject({ years: aToday.year + 1 - 2020 });
+    expect(met.eitherSide).toMatchObject({
+      date: iso(aToday),
+      type: 'yearly',
+      years: aToday.year - 2020,
+      count: null,
+    });
+    expect(within(met.eitherSide.own)).toBe(true);
+    expect(Date.parse(met.eitherSide.partner!.endsAt)).toBeLessThanOrEqual(now);
+    // B's birthday on B's today is today on B's side only.
+    const birthday = await created(
+      a,
+      { kind: 'birthday', birthdayOf: b.id, ...bToday, year: null },
+      BEHIND,
+    );
+    expect(birthday.eitherSide.date).toBe(iso(bToday));
+    expect(within(birthday.eitherSide.partner)).toBe(true);
+    expect(within(birthday.eitherSide.own)).toBe(false);
+    const listed = await view(a, BEHIND);
+    expect(listed.anniversaries.find((x) => x.id === met.id)!.eitherSide).toEqual(met.eitherSide);
+    expect((await get(a, withZone(routes.anniversaries.path, BEHIND))).body).not.toContain(AHEAD);
+    // Unbound, only one's own side counts.
+    await unbind(a, binding);
+    const alone = (await view(a, BEHIND)).anniversaries.find((x) => x.id === met.id)!;
+    expect(alone.eitherSide.partner).toBeNull();
+    expect(alone.eitherSide).toMatchObject({ date: iso(aToday), own: met.eitherSide.own });
+  });
+
   it('[adr:partner-local-dates#5] a revealed gift is dated in the receiver’s date, else the revealer’s', async () => {
     const { a, b } = await pair();
     await reportZone(a, AHEAD);

@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
-import { ArrowUpRight, PenLine } from 'lucide-react';
+import { BookOpen, PenLine } from 'lucide-react';
 import { callApi } from '../api/client.ts';
 import { useMe } from '../auth/me.ts';
 import { BackupBanner } from '../backup/index.ts';
+import { HomeCountdown } from '../home-countdown/index.ts';
 import { MailHint } from '../mail/index.ts';
 import { pendingInvite } from '../join/index.ts';
 import { BadgePermissionCard } from '../pwa/index.ts';
@@ -17,10 +18,12 @@ import { PairedWindows } from '../windows/index.ts';
 import { RecentDays, type HomePerson } from './RecentDays.tsx';
 import { localToday } from '../today/index.ts';
 
-// The home (digital-paper-interface D2): the paired windows, a greeting, "继续写今天" and the
-// partner's new content, the recent dates without any diary text, and both local times with
-// their waking overlap (opening-book-home D2). Unbound, a small partner card takes the
-// partner's place (opening-book-home D5); the invitation itself lives under 设置 → 搭档.
+// The home (digital-paper-interface D2): the paired windows, a greeting, while bound the
+// anniversary countdown (home-anniversary-countdown D1), "继续写今天" and the partner's new
+// content, the recent dates without any diary text, and both local times with their waking
+// overlap (opening-book-home D2). Unbound, two short lines instead of the countdown and a
+// small partner card in the partner's place (opening-book-home D5); the invitation itself
+// lives under 设置 → 搭档.
 
 const dateLine = (now: number) => {
   const part = Object.fromEntries(
@@ -103,27 +106,35 @@ export function HomePage() {
           <h1 className="mt-4 font-serif text-4xl leading-tight font-medium sm:text-5xl">
             {user.displayName}，{greeting(new Date(now).getHours())}。
           </h1>
-          <p className="mt-5 text-lg leading-relaxed text-ink-soft">
-            {bound ? '不同的地方，同一片天空。' : '先写给自己，也可以邀请 TA 一起。'}
-            <br />
-            今天，也有想留给彼此的话吗？
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-            <Button asChild className="h-12 px-6 text-base">
+          {bound ? (
+            <div className="mt-7">
+              <HomeCountdown me={user.id} />
+            </div>
+          ) : (
+            <p className="mt-5 text-lg leading-relaxed text-ink-soft">
+              先写给自己，也可以邀请 TA 一起。
+              <br />
+              今天，也有想留给彼此的话吗？
+            </p>
+          )}
+          {/* Below sm two equal halves, or one alone across; wider, side by side (D6). */}
+          <div
+            className={`mt-8 grid gap-3 sm:flex sm:flex-wrap ${unreadDate ? 'grid-cols-2' : 'grid-cols-1'}`}
+          >
+            <Button asChild className="h-12 min-w-0 px-3 text-base sm:px-6">
               <Link to={`/days/${localToday()}`} state={{ edit: true }}>
                 <PenLine aria-hidden="true" />
                 继续写今天
               </Link>
             </Button>
             {unreadDate && (
-              <Link
-                to="/days"
-                state={{ feed: { date: unreadDate, offset: 0 } }}
-                className="inline-flex items-center gap-1 text-base text-ink-soft underline-offset-4 hover:text-ink hover:underline"
-              >
-                读{partner.name}的新内容
-                <ArrowUpRight aria-hidden="true" className="size-4" />
-              </Link>
+              <Button asChild variant="outline" className="h-12 min-w-0 px-3 text-base sm:px-6">
+                <Link to="/days" state={{ feed: { date: unreadDate, offset: 0 } }}>
+                  <BookOpen aria-hidden="true" />
+                  {/* A long name shortens on a phone's half-row rather than leaving it. */}
+                  <span className="truncate">读{partner.name}的新内容</span>
+                </Link>
+              </Button>
             )}
           </div>
         </div>

@@ -60,6 +60,28 @@ export const Occurrence = z
   })
   .meta({ id: 'Occurrence' });
 
+/** One local date's bounds as instants. */
+const DayBounds = z.object({ startsAt: Timestamp, endsAt: Timestamp });
+
+/**
+ * The nearest day to mark that has not yet ended on at least one of the two sides
+ * (home-anniversary-countdown D3): each side's next day by the rules of `next`, the earlier
+ * one taken. `type`, `years` and `count` mean what they mean on `next`. `own` bounds that date
+ * in the browser's zone, `partner` in the partner's while the two are bound and that zone
+ * is known, else null; the zone itself never appears. A screen says "today" while now lies
+ * in either.
+ */
+export const EitherSide = z
+  .object({
+    date: z.iso.date(),
+    type: z.enum(['yearly', 'count']),
+    years: z.number().int().nonnegative().nullable(),
+    count: z.number().int().positive().nullable(),
+    own: DayBounds,
+    partner: DayBounds.nullable(),
+  })
+  .meta({ id: 'EitherSide' });
+
 export const Anniversary = z
   .object({
     id: Uuid,
@@ -80,6 +102,8 @@ export const Anniversary = z
     /** "第 N 天" in the basis zone, the day itself being day 1; null while it is off or not yet begun. */
     dayCount: z.number().int().positive().nullable(),
     next: Occurrence,
+    /** What a screen counts as today; `next` keeps its meaning (home-anniversary-countdown D3). */
+    eitherSide: EitherSide,
     /** Whether `next` is within the caller's reminder period (or is today). */
     due: z.boolean(),
     revision: Revision,

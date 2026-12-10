@@ -200,7 +200,11 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
         'pokes',
         'mail',
         'pwa',
+        'home-countdown',
       ],
+      // home-anniversary-countdown D11: the home's anniversary countdown reads the
+      // anniversaries itself and knows no other feature.
+      'home-countdown': ['api', 'ui'],
       // digital-paper-interface 落地顺序 2: the shadcn components know no other module.
       ui: [],
       // digital-paper-interface D4: the paired windows draw the mascots and know no data.
