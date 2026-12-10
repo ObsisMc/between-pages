@@ -6,11 +6,16 @@ import confetti from 'canvas-confetti';
 
 const COLORS = ['#f39a6b', '#f7ae55', '#f6b2c0', '#8fb4a8', '#f7e6b4', '#e9975e'];
 
-const still = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+/**
+ * Whether the system asks for less motion, read afresh on each call. Callers use it to leave
+ * out what only throws confetti, such as the countdown's "撒花" button (invariant 10).
+ */
+export const reducedMotion = () =>
+  globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 /** A small handful from the middle of `el`, as a tapped sill item throws (D8). */
 export function burstFrom(el: Element, particles = 40) {
-  if (still()) return;
+  if (reducedMotion()) return;
   const r = el.getBoundingClientRect();
   void confetti({
     particleCount: particles,
@@ -30,7 +35,7 @@ export function burstFrom(el: Element, particles = 40) {
 
 /** Two bursts from the top corners across the whole page, for the day itself (D7). */
 export function celebrate() {
-  if (still()) return;
+  if (reducedMotion()) return;
   for (const [x, angle] of [
     [0.1, 60],
     [0.9, 120],

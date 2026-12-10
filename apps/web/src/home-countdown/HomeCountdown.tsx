@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, PartyPopper } from 'lucide-react';
+import { celebrate, reducedMotion } from '../celebrate/index.ts';
+import { Button } from '../ui/index.ts';
 import {
   basisText,
   dateOf,
@@ -14,10 +16,12 @@ import {
   eventText,
 } from './countdown.ts';
 import { useAnniversaries, useMinute } from './query.ts';
+import { useDayConfetti } from './useDayConfetti.ts';
 
 // The home's anniversary countdown under the greeting (home-anniversary-countdown D1–D5):
 // the nearest day large, however far, then the others within 60 days as rows, folded after
-// three. The home mounts it only while the two are bound; a failed read shows nothing.
+// three. On the day it throws confetti once per device and keeps "撒花" for more (D7). The
+// home mounts it only while the two are bound; a failed read shows nothing.
 
 const monthDay = (iso: string) => {
   const [, m, d] = iso.split('-').map(Number);
@@ -31,6 +35,7 @@ export function HomeCountdown({ me }: { me: string }) {
   const view = useAnniversaries();
   const now = useMinute();
   const [open, setOpen] = useState(false);
+  useDayConfetti(view.data?.anniversaries, now);
   if (!view.data) return null;
   const all = view.data.anniversaries;
   if (all.length === 0)
@@ -51,9 +56,23 @@ export function HomeCountdown({ me }: { me: string }) {
 
   return (
     <section aria-label="纪念日倒数">
-      <p className="font-serif text-5xl leading-none text-warm tabular-nums sm:text-6xl">
-        {distanceText(big)}
-      </p>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <p className="font-serif text-5xl leading-none text-warm tabular-nums sm:text-6xl">
+          {distanceText(big)}
+        </p>
+        {/* All day, in the page and over nothing; only confetti, so not under reduced motion. */}
+        {big.unit === 'today' && !reducedMotion() && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => celebrate()}
+            className="h-10 rounded-full px-4"
+          >
+            <PartyPopper aria-hidden="true" />
+            撒花
+          </Button>
+        )}
+      </div>
       <p className="mt-3 text-lg sm:text-xl">
         <Link to={`/anniversaries/${first.id}`} className="underline-offset-4 hover:underline">
           {titleText(first, me, now)}
