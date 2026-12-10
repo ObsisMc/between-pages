@@ -203,12 +203,16 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
         'home-countdown',
       ],
       // home-anniversary-countdown D11: the home's anniversary countdown reads the
-      // anniversaries itself and knows no other feature.
-      'home-countdown': ['api', 'ui'],
+      // anniversaries itself and knows no other feature; from the windows it takes only the
+      // names of the sill items it picks.
+      'home-countdown': ['api', 'ui', 'windows'],
+      // home-anniversary-countdown D11: the only user of canvas-confetti knows no other module.
+      celebrate: [],
       // digital-paper-interface 落地顺序 2: the shadcn components know no other module.
       ui: [],
-      // digital-paper-interface D4: the paired windows draw the mascots and know no data.
-      windows: ['avatar'],
+      // digital-paper-interface D4: the paired windows draw the mascots and know no data;
+      // home-anniversary-countdown D11: a tapped sill item throws confetti through celebrate.
+      windows: ['avatar', 'celebrate'],
       // digital-paper-interface D1: the site header and which pages it lists; the account menu
       // signs out and forgets a kept invitation.
       shell: ['ui', 'api', 'auth', 'avatar', 'join', 'relationship', 'space-common', 'pwa'],

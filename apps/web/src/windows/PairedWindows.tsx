@@ -1,5 +1,14 @@
 import { useId, useRef, useState, type PointerEvent } from 'react';
 import { MascotBody, MascotShadow, type MascotMood, type MascotTone } from '../avatar/index.ts';
+import {
+  PartyHat,
+  SILL_HIT,
+  SillArt,
+  sillLabel,
+  useSillTaps,
+  type Sill,
+  type SillFx,
+} from './SillItems.tsx';
 import './windows.css';
 
 // The paired windows (digital-paper-interface D4): frame, sill, sky, light and mascot are
@@ -29,7 +38,16 @@ export type WindowSide = {
    * a drag of more than 14 px across it pets it, which only a pointer can do (window-mascots D2).
    */
   poke?: { label: string; onPoke: () => void; onPet: () => void } | null;
+  /** What the sill carries for a coming day; each item is a button (home-anniversary-countdown D8). */
+  sill?: Sill;
 };
+
+/** How long an item's bubble stays. */
+const SAY_MS = 1800;
+
+/** Read on every render: a window redraws on each tap, so a changed setting applies at once. */
+const reducedMotion = () =>
+  globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 /** How far the pointer must travel before a press counts as petting rather than a tap. */
 const PET_AFTER_PX = 14;
@@ -85,6 +103,17 @@ function Window({ side }: { side: WindowSide }) {
   const press = useRef<{ x: number; y: number; travel: number; heartAt: number } | null>(null);
   const petting = useRef(false);
   const swallowClick = useRef(false);
+  const still = reducedMotion();
+  // A tapped item's bubble; it covers the mascot's own until it fades.
+  const [said, setSaid] = useState<{ text: string; at: number } | null>(null);
+  const says = useRef(0);
+  const say = (text: string) => {
+    const at = ++says.current;
+    setSaid({ text, at });
+    setTimeout(() => setSaid((s) => (s?.at === at ? null : s)), SAY_MS);
+  };
+  const sill = side.empty ? undefined : side.sill;
+  const { fx, tap } = useSillTaps(sill?.number ?? 0, still, say);
 
   const addHeart = (event: PointerEvent) => {
     const rect = box.current!.getBoundingClientRect();
@@ -129,7 +158,13 @@ function Window({ side }: { side: WindowSide }) {
   const mood = pet.active && side.mood !== 'asleep' ? 'happy' : side.mood;
   return (
     <div ref={box} className="mascot-window relative">
-      <WindowArt side={{ ...side, ...(mood ? { mood } : {}) }} pet={pet} />
+      <WindowArt
+        side={{ ...side, ...(mood ? { mood } : {}) }}
+        pet={pet}
+        sill={sill}
+        fx={fx}
+        still={still}
+      />
       {hearts.map((heart) => (
         <span
           key={heart.id}
@@ -140,12 +175,12 @@ function Window({ side }: { side: WindowSide }) {
           ♥
         </span>
       ))}
-      {side.bubble && (
+      {(said?.text ?? side.bubble) && (
         <p
-          key={side.bubble}
+          key={said ? said.at : side.bubble!}
           className="mascot-bubble pointer-events-none absolute top-[44%] left-1/2 z-10 -translate-x-1/2 rounded-full border border-line bg-paper px-3 py-1 text-sm whitespace-nowrap text-ink shadow-sm"
         >
-          {side.bubble}
+          {said?.text ?? side.bubble}
         </p>
       )}
       {side.poke && !side.empty && (
@@ -163,17 +198,44 @@ function Window({ side }: { side: WindowSide }) {
           className="absolute top-[66%] left-[24%] h-[29%] w-[52%] cursor-pointer touch-none rounded-[45%] border-0 bg-transparent p-0 shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:cursor-grabbing"
         />
       )}
+      {sill?.items.map((item) => (
+        <button
+          key={item}
+          type="button"
+          aria-label={sillLabel(item, fx)}
+          onClick={(event) => tap(item, event.currentTarget)}
+          className={`absolute z-[5] cursor-pointer rounded-xl border-0 bg-transparent p-0 shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${SILL_HIT[item]}`}
+        />
+      ))}
     </div>
   );
 }
 
-function WindowArt({ side, pet }: { side: WindowSide; pet: Pet }) {
+function WindowArt({
+  side,
+  pet,
+  sill,
+  fx,
+  still,
+}: {
+  side: WindowSide;
+  pet: Pet;
+  sill: Sill | undefined;
+  fx: SillFx;
+  still: boolean;
+}) {
   const id = useId();
   const frame = FRAME[side.tone === null ? 'none' : (String(side.tone) as '1' | '2')];
   const sky = side.sky ?? 'day';
   const [skyTop, skyBottom] = SKY[sky];
   return (
-    <svg viewBox="0 0 200 272" className="h-auto w-full" aria-hidden="true" focusable="false">
+    // Visible overflow lets a balloon float off above the arch.
+    <svg
+      viewBox="0 0 200 272"
+      className="h-auto w-full overflow-visible"
+      aria-hidden="true"
+      focusable="false"
+    >
       <defs>
         <linearGradient id={`${id}sky`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={skyTop} />
@@ -264,10 +326,12 @@ function WindowArt({ side, pet }: { side: WindowSide; pet: Pet }) {
                 }
               >
                 <MascotBody tone={side.tone} mood={side.mood ?? 'idle'} />
+                {sill?.items.includes('hat') && <PartyHat />}
               </g>
             </g>
           </g>
         )}
+        {sill && <SillArt sill={sill} fx={fx} still={still} />}
         {!side.empty && side.mood === 'asleep' && (
           <g className="mascot-zzz" fill="#7b6a5c" fontFamily="var(--font-serif)">
             <text x="138" y="180" fontSize="14">
