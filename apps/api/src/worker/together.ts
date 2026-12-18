@@ -3,21 +3,22 @@ import type { DriveConfig } from '../backup/backup.ts';
 import { ensureFolders } from '../backup/folders.ts';
 import { deletedName, replacedName, type TogetherDoc } from '../backup/render-together.ts';
 import type { TogetherCopy } from '../backup/together.ts';
-import { DOC_TYPE, createFile, docRevision, docText, rename } from '../google/docs.ts';
+import { DOC_TYPE, createFile, docRevision, docText, fileState, rename } from '../google/docs.ts';
 import { accessToken } from '../google/oauth.ts';
 import { keyIdOf, openToken } from '../google/tokens.ts';
 import type { ConnectionRow } from '../store/backup.ts';
 import type { CopyStore } from '../store/copy.ts';
 import type { ItemDocRow, ItemWorkRow, TogetherStore } from '../store/together.ts';
-import { DocUnavailable, failed, writeInto } from './copy.ts';
+import { DocUnavailable, changedSince, failed, writeInto } from './copy.ts';
 
 // Writing one `Together` Doc into one person's Drive (google-copy-beyond-diaries D4–D7), on
 // the day Docs' write path: the folder by its recorded ID, the Doc recorded before its first
 // write, the whole body replaced only at the revision the app last wrote, a Doc changed in
 // Google set aside under a new name and one deleted made again. A page title change is a
 // Drive rename, recorded as an intent first: should the worker stop between the rename and
-// recording the revision it produced, the next run accepts that revision only while the Doc
-// still has the intended name and the text the app wrote. A page deleted in the app gets
+// recording it, the next run takes a Doc modified since its last record for the app's own
+// rename only while it has the intended name and the text the app wrote
+// (google-doc-change-by-modified-time D3). A page deleted in the app gets
 // its last content, then its "已在应用中删除" name, and is never written again.
 
 export type TogetherDeps = {
@@ -34,9 +35,9 @@ const driveName = (doc: ItemDocRow) =>
   doc.renameIntent?.name ?? (doc.state === 'deleted' ? deletedName(doc.title!) : doc.title!);
 
 /**
- * A rename the worker may have made but not recorded: Google's newer revision is the app's
- * own when the Doc still has the intended name and the text written before it. Returns the
- * row to write on, or why it cannot be.
+ * A rename the worker may have made but not recorded: a Doc modified since its last record
+ * is the app's own rename when it has the intended name and the text written before it.
+ * Returns the row to write on, carrying the time just recorded, or why it cannot be.
  */
 async function settleRename(
   deps: TogetherDeps,
@@ -45,13 +46,16 @@ async function settleRename(
 ): Promise<ItemDocRow | 'changed' | 'missing'> {
   const intent = doc.renameIntent;
   if (!intent) return doc;
-  const now = await docText(deps.drive.client.endpoints, token, doc.docId);
+  const endpoints = deps.drive.client.endpoints;
+  const file = await fileState(endpoints, token, doc.docId);
+  if (!file || file.trashed) return 'missing';
+  if (!changedSince(file.modifiedTime, doc)) return doc;
+  const now = await docText(endpoints, token, doc.docId);
   if (!now) return 'missing';
-  if (now.revisionId === doc.revisionId) return doc;
   if (now.title !== intent.name || sha256(now.text) !== intent.textSha256) return 'changed';
   const title = doc.state === 'deleted' ? doc.title! : intent.name;
-  await deps.store.renamed(doc.docId, title, now.revisionId);
-  return { ...doc, title, revisionId: now.revisionId, renameIntent: null };
+  const writtenAt = await deps.store.renamed(doc.docId, title, now.revisionId);
+  return { ...doc, title, revisionId: now.revisionId, renameIntent: null, writtenAt };
 }
 
 /** Renames the Doc in Drive, the intent recorded before and cleared after (技术设计). */

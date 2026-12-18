@@ -255,7 +255,8 @@ export function createTogetherStore(db: Db) {
     ) {
       await db
         .update(googleItemDocs)
-        .set({ ...write, writtenAt: sql`now()` })
+        // After Google answered, as the day Docs (google-doc-change-by-modified-time D1).
+        .set({ ...write, writtenAt: sql`clock_timestamp()` })
         .where(eq(googleItemDocs.docId, docId));
     },
 
@@ -271,12 +272,17 @@ export function createTogetherStore(db: Db) {
         .where(eq(googleItemDocs.docId, docId));
     },
 
-    /** After a Drive rename: the name it took and the revision Google now reports. */
-    async renamed(docId: string, title: string, revisionId: string) {
-      await db
+    /**
+     * After a Drive rename: the name it took and the revision Google now reports. Returns the
+     * time recorded, after the rename's own modified time, for the write that follows (D3).
+     */
+    async renamed(docId: string, title: string, revisionId: string): Promise<Date> {
+      const [row] = await db
         .update(googleItemDocs)
-        .set({ renameIntent: null, title, revisionId, writtenAt: sql`now()` })
-        .where(eq(googleItemDocs.docId, docId));
+        .set({ renameIntent: null, title, revisionId, writtenAt: sql`clock_timestamp()` })
+        .where(eq(googleItemDocs.docId, docId))
+        .returning({ writtenAt: googleItemDocs.writtenAt });
+      return row!.writtenAt;
     },
 
     /**
