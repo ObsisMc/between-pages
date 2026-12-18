@@ -260,7 +260,9 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     await round(0);
     await round(61);
     const { text } = mailsTo(b)[0]!.body;
-    expect(text).toContain('· 6 月 22 日的日记');
+    // Each test runs ten days after the last from today, so late in a year its clock is in the
+    // next one and the date carries its year; render.test.ts owns that rule.
+    expect(text.match(/^· (2026 年 )?6 月 22 日的日记$/gm)).toHaveLength(1);
     expect(text).toContain('去看看 http://localhost:5173/days/2026-06-22');
   });
 
