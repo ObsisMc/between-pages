@@ -17,6 +17,12 @@ import { VersionUnreadable } from '../errors.ts';
 import type { Reader, Subscription } from '../reader/reader.ts';
 import type { SharedPageService } from '../shared-pages/shared-pages.ts';
 
+/**
+ * The catch-up of a document of a space feature, a shared page or a wish's thread, decided
+ * by the table that holds it (wish-threads D8); `NOT_FOUND` for anything else.
+ */
+export type SpaceDocumentCatchUp = SharedPageService['catchUp'];
+
 /** Fallback session check per connection (kernel D10), for sessions that end without an event (expiry, another instance). */
 export const SESSION_RECHECK_MS = 60_000;
 
@@ -31,7 +37,7 @@ type Deps = {
   publicOrigin: string;
   currentUser: CurrentUser;
   diaries: DiaryService;
-  sharedPages: SharedPageService;
+  spaceDocuments: { catchUp: SpaceDocumentCatchUp };
   reader: Reader;
   commit: CommitService;
   events: Events;
@@ -228,7 +234,7 @@ function serve(socket: WebSocket, request: FastifyRequest, deps: Deps) {
         : await deps.reader.catchUp(user.id, diaryId, generationId, epochId, knownSeq);
     const result =
       own === 'NOT_FOUND' && epochId === undefined
-        ? await deps.sharedPages.catchUp(user.id, diaryId, generationId, knownSeq)
+        ? await deps.spaceDocuments.catchUp(user.id, diaryId, generationId, knownSeq)
         : own;
     if (result === 'NOT_FOUND' || result === 'STALE_CONTEXT') {
       subscriptions.get(diaryId)?.();
@@ -237,7 +243,7 @@ function serve(socket: WebSocket, request: FastifyRequest, deps: Deps) {
         diaryId,
       });
     }
-    // Both people of a shared page follow it as an owner does (shared-pages D7).
+    // Both people of a shared page or a thread follow it as an owner does (shared-pages D7).
     sub.owner = epochId === undefined;
     send({
       v: PROTOCOL_VERSION,

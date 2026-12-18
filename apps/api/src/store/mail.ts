@@ -9,7 +9,14 @@ import type { Tx } from './store.ts';
 
 export type Category = 'new_content' | 'anniversary' | 'backup';
 export type MarkSource =
-  'diary' | 'shared_page' | 'wish' | 'gift' | 'gift_card' | 'anniversary' | 'backup';
+  | 'diary'
+  | 'shared_page'
+  | 'wish'
+  | 'gift'
+  | 'gift_card'
+  | 'wish_thread'
+  | 'anniversary'
+  | 'backup';
 
 export type Settings = {
   newContent: boolean;

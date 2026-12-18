@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { diaryGenerations, documents, sharedPages, users } from '../db/schema.ts';
-import type { Tx } from './store.ts';
+import { documents, sharedPages, users } from '../db/schema.ts';
+import { insertSpaceDocument, lockSpaceDocument, type Tx } from './store.ts';
 
 // SQL for shared pages (shared-pages ADR). Pages have no private state, so no read needs
 // `visibleTo`. A write already holds the open period FOR SHARE and takes the document lock
@@ -80,14 +79,7 @@ export class SharedPageWrites extends SharedPageQueries {
     title: string;
   }): Promise<SharedPageRow> {
     const { generationId, baseline, ...page } = row;
-    await this.tx.insert(documents).values({ id: page.id, generationId });
-    await this.tx.insert(diaryGenerations).values({
-      id: generationId,
-      diaryId: page.id,
-      sourceVersion: 0,
-      baseline,
-      baselineSha256: createHash('sha256').update(baseline).digest(),
-    });
+    await insertSpaceDocument(this.tx, { id: page.id, generationId, baseline });
     const [inserted] = await this.tx.insert(sharedPages).values(page).returning();
     return inserted!;
   }
@@ -95,11 +87,7 @@ export class SharedPageWrites extends SharedPageQueries {
   /** The page under its document lock; re-read after waiting, so a deleted one is null. */
   async lock(spaceId: string, id: string): Promise<SharedPageRow | null> {
     if (!(await this.one(spaceId, id))) return null;
-    await this.tx
-      .select({ id: documents.id })
-      .from(documents)
-      .where(eq(documents.id, id))
-      .for('update');
+    await lockSpaceDocument(this.tx, id);
     return this.one(spaceId, id);
   }
 

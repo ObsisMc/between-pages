@@ -41,6 +41,19 @@ export function wishHandlers(services: { wishes: WishService; anniversaries: Ann
         ),
       );
     },
+    async openWishThread(request: ContractRequest<'openWishThread'>, reply: FastifyReply) {
+      const thread = await wishes.openThread(userOf(request), request.params.wishId);
+      return answer(reply, typeof thread === 'string' ? thread : { thread });
+    },
+    async wishThread(request: ContractRequest<'wishThread'>, reply: FastifyReply) {
+      const view = await wishes.openThreadView(userOf(request), request.params.threadId);
+      if (typeof view === 'string') return answer(reply, view);
+      return answer(reply, {
+        ...view,
+        state: Buffer.from(view.state).toString('base64'),
+        bindings: [...view.bindings].map(([clientId, userId]) => ({ clientId, userId })),
+      });
+    },
     async prepareGift(request: ContractRequest<'prepareGift'>, reply: FastifyReply) {
       const gift = await wishes.prepareGift(userOf(request), request.body);
       return answer(reply, typeof gift === 'string' ? gift : { gift });

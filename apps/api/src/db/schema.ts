@@ -28,6 +28,7 @@ import {
   SharedPageActionKind,
   SpaceRecordType,
   WishActionKind,
+  WishThreadActionKind,
   type DateSelection,
 } from '@between-pages/contracts';
 
@@ -768,6 +769,7 @@ const ACTION_KINDS: Record<string, readonly string[]> = {
   gift: GiftActionKind.options,
   anniversary: AnniversaryActionKind.options,
   shared_page: SharedPageActionKind.options,
+  wish_thread: WishThreadActionKind.options,
 };
 const recordSeq = () =>
   int8('seq')
@@ -994,6 +996,28 @@ export const giftCards = pgTable(
   (t) => [unique('gift_cards_gift').on(t.giftId), check('gift_cards_deleted', deletionCheck(t))],
 );
 
+// The thread under a wish (wish-threads D1, D8): both write it, on its own document, as a
+// shared page. Made the first time either of the two opens it; never private, never deleted
+// on its own, only with its wish or the gift the wish became (D6).
+export const wishThreads = pgTable(
+  'wish_threads',
+  {
+    ...spaceRecordColumns(),
+    id: uuid('id')
+      .primaryKey()
+      .references(() => documents.id),
+    wishId: uuid('wish_id')
+      .notNull()
+      .references(() => wishes.id),
+  },
+  (t) => [
+    unique('wish_threads_wish').on(t.wishId),
+    index('wish_threads_space').on(t.spaceId),
+    check('wish_threads_not_private', sql`${t.privateTo} is null`),
+    check('wish_threads_deleted', deletionCheck(t)),
+  ],
+);
+
 // Anniversaries (anniversaries D1, D2, D7), repeating every year on the same month and day.
 // The author owns kind, whose birthday, name and note; either of the two sets the date and
 // the day count, whose current state lives here with who set it last.
@@ -1120,7 +1144,7 @@ export const mailMarks = pgTable(
     primaryKey({ columns: [t.userId, t.source, t.sourceId] }),
     check(
       'mail_marks_source',
-      sql`${t.source} in ('diary', 'shared_page', 'wish', 'gift', 'gift_card', 'anniversary', 'backup')`,
+      sql`${t.source} in ('diary', 'shared_page', 'wish', 'gift', 'gift_card', 'wish_thread', 'anniversary', 'backup')`,
     ),
   ],
 );

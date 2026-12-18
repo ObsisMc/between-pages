@@ -37,7 +37,14 @@ export type Scope = (tx: Tx) => Sources;
 export type Content = { mail: Mail; marks: SendMarks };
 
 /** The sources "有新内容" watches: diaries and the space records of D3. */
-export const CONTENT_SOURCES: MarkSource[] = ['diary', 'shared_page', 'wish', 'gift', 'gift_card'];
+export const CONTENT_SOURCES: MarkSource[] = [
+  'diary',
+  'shared_page',
+  'wish',
+  'gift',
+  'gift_card',
+  'wish_thread',
+];
 
 const keyOf = (source: string, id: string) => `${source}:${id}`;
 const plain = ({ clientId, from, to }: ClockRange): ClockRange => ({ clientId, from, to });

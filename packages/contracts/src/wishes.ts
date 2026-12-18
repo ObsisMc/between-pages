@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ClientBinding } from './diaries.ts';
 import { RecordUnread, Stamp } from './space-records.ts';
 import { UserSummary } from './users.ts';
 
@@ -26,6 +27,8 @@ const Want = z.number().int().min(1).max(5).nullable();
  */
 export const WishActionKind = z.enum(['prepare', 'unprepare', 'receive']);
 export const GiftActionKind = z.enum(['reveal', 'set_date', 'set_occasion']);
+/** The one action on a wish's thread: the partner wrote something new (wish-threads D5). */
+export const WishThreadActionKind = z.enum(['wrote']);
 
 /** Generic occasions of a gift (D5); the other kind of occasion is one anniversary (anniversaries D4). */
 export const GiftOccasion = z
@@ -51,6 +54,9 @@ export const LinkPreview = z
 /** `mark` goes back in a seen report once the record was on screen (space-records D8). */
 const Unseen = { unread: RecordUnread, mark: z.number().int().nonnegative() };
 
+/** A wish's thread (wish-threads D1, D5). */
+export const WishThread = z.object({ id: Uuid, ...Unseen }).meta({ id: 'WishThread' });
+
 export const Wish = z
   .object({
     id: Uuid,
@@ -65,6 +71,11 @@ export const Wish = z
     updatedAt: Timestamp,
     /** The caller's own gift in preparation for this wish of the partner; null otherwise. */
     preparingGiftId: Uuid.nullable(),
+    /**
+     * Null until either of the two wrote in it (wish-threads D1): one only opened leaves no
+     * trace the partner could see.
+     */
+    thread: WishThread.nullable(),
     ...Unseen,
   })
   .meta({ id: 'Wish' });
@@ -97,6 +108,11 @@ export const Gift = z
     anniversary: z.object({ id: Uuid, name: z.string() }).nullable(),
     occasionSet: Stamp.nullable(),
     card: GiftCard.nullable(),
+    /**
+     * The thread of the wish it came from, read-only once on the wall, if either of the two
+     * wrote in it (wish-threads D4); null for a gift in preparation.
+     */
+    thread: WishThread.nullable(),
     revision: Revision,
     createdAt: Timestamp,
     ...Unseen,
@@ -119,6 +135,14 @@ export const DeletionNote = z
   .meta({ id: 'DeletionNote' });
 
 /**
+ * The partner deleted a wish or gift whose thread the caller wrote in (wish-threads D6). Its
+ * own list, apart from `notes`, so an app that predates threads still reads the answer.
+ */
+export const ThreadDeletionNote = z
+  .object({ id: Uuid, name: z.string(), deleted: Stamp, ...Unseen })
+  .meta({ id: 'ThreadDeletionNote' });
+
+/**
  * Everything of the feature the caller may see. `readOnly` once unbound (space-records D5).
  * `preparing` is only ever the caller's own; `wall` holds every revealed gift, newest first.
  */
@@ -132,6 +156,7 @@ export const WishesResponse = z
     preparing: z.array(Gift),
     wall: z.array(Gift),
     notes: z.array(DeletionNote),
+    threadNotes: z.array(ThreadDeletionNote),
   })
   .meta({ id: 'WishesResponse' });
 
@@ -205,4 +230,27 @@ export const DeletedResponse = z
  * "收到了" names only the gift it put on the wall, a fresh ID either way, so the answer is
  * the same whether or not the partner was preparing one (invariant 2).
  */
+export const WishThreadParams = z.object({ threadId: Uuid });
+
+export const OpenWishThreadResponse = z
+  .object({ thread: WishThread })
+  .meta({ id: 'OpenWishThreadResponse' });
+
+/** The thread as it opens: the same state a shared page opens with (wish-threads D8). */
+export const WishThreadStateResponse = z
+  .object({
+    thread: WishThread,
+    /** Unbound: written again once the two bind again (D3). */
+    readOnly: z.boolean(),
+    /** On the gift wall: written no more, for good (D4). */
+    closed: z.boolean(),
+    /** The binding period this state was read in, null while unbound (shared-pages D4). */
+    periodId: Uuid.nullable(),
+    generationId: Uuid,
+    seq: z.int().nonnegative(),
+    state: z.base64(),
+    bindings: z.array(ClientBinding),
+  })
+  .meta({ id: 'WishThreadStateResponse' });
+
 export const ReceiveWishResponse = z.object({ giftId: Uuid }).meta({ id: 'ReceiveWishResponse' });

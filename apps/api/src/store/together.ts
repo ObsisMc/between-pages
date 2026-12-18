@@ -122,6 +122,7 @@ export function createTogetherStore(db: Db) {
             when 'gift_card' then array['gifts']
             when 'anniversary' then array['anniversaries', 'gifts']
             when 'shared_page' then array['page:' || m.record_id]
+            when 'wish_thread' then array['wishes']
             else array[]::text[] end) i(item)
           where m.record_type is not null
           union

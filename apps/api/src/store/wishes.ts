@@ -1,8 +1,8 @@
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { giftCards, gifts, users, wishes } from '../db/schema.ts';
+import { documents, giftCards, gifts, users, wishThreads, wishes } from '../db/schema.ts';
 import { visibleTo } from './space-records.ts';
-import type { Tx } from './store.ts';
+import { insertSpaceDocument, lockSpaceDocument, type Tx } from './store.ts';
 import { registerSpaceCopy } from './together.ts';
 
 // SQL for wishes, gifts and cards (wishes-and-gifts ADR). Every read a caller's answer is
@@ -13,9 +13,18 @@ import { registerSpaceCopy } from './together.ts';
 export type WishRow = typeof wishes.$inferSelect;
 export type GiftRow = typeof gifts.$inferSelect;
 export type CardRow = typeof giftCards.$inferSelect;
+export type ThreadRow = typeof wishThreads.$inferSelect;
+/** A thread with what its document says of it (wish-threads D1, D8). */
+export type ThreadDocument = ThreadRow & {
+  generationId: string;
+  version: number;
+  /** The wish has left the list for the gift wall (D3, D4). */
+  received: boolean;
+};
 export type Preview = { title: string | null; site: string | null; image: string | null };
 
-const alive = (table: typeof wishes | typeof gifts | typeof giftCards) => isNull(table.deletedAt);
+const alive = (table: typeof wishes | typeof gifts | typeof giftCards | typeof wishThreads) =>
+  isNull(table.deletedAt);
 
 export class WishQueries {
   readonly tx: Tx;
@@ -133,6 +142,60 @@ export class WishQueries {
     return new Map(rows.map((r) => [r.id, r.name]));
   }
 
+  /**
+   * The live threads of these wishes someone wrote in (wish-threads D1): a thread only
+   * opened is listed for nobody, so opening one leaves the partner no trace.
+   */
+  async threads(spaceId: string, wishIds: readonly string[]): Promise<ThreadDocument[]> {
+    if (!wishIds.length) return [];
+    return this.threadDocuments(
+      and(
+        eq(wishThreads.spaceId, spaceId),
+        inArray(wishThreads.wishId, [...wishIds]),
+        gt(documents.version, 0),
+      )!,
+    );
+  }
+
+  /** One live thread of the space with its document; null when deleted or absent. */
+  async thread(spaceId: string, id: string): Promise<ThreadDocument | null> {
+    const [row] = await this.threadDocuments(
+      and(eq(wishThreads.spaceId, spaceId), eq(wishThreads.id, id))!,
+    );
+    return row ?? null;
+  }
+
+  private async threadDocuments(where: ReturnType<typeof eq>): Promise<ThreadDocument[]> {
+    const rows = await this.tx
+      .select({
+        thread: wishThreads,
+        generationId: documents.generationId,
+        version: documents.version,
+        receivedAt: wishes.receivedAt,
+      })
+      .from(wishThreads)
+      .innerJoin(documents, eq(documents.id, wishThreads.id))
+      .innerJoin(wishes, eq(wishes.id, wishThreads.wishId))
+      .where(and(where, alive(wishThreads)));
+    return rows.map((r) => ({
+      ...r.thread,
+      generationId: r.generationId,
+      version: r.version,
+      received: r.receivedAt !== null,
+    }));
+  }
+
+  /** Names of the wishes of deleted threads, for their deletion notes (D6), keyed by thread. */
+  async threadNames(threadIds: readonly string[]): Promise<Map<string, string>> {
+    if (!threadIds.length) return new Map();
+    const rows = await this.tx
+      .select({ id: wishThreads.id, name: wishes.name })
+      .from(wishThreads)
+      .innerJoin(wishes, eq(wishes.id, wishThreads.wishId))
+      .where(inArray(wishThreads.id, [...threadIds]));
+    return new Map(rows.map((r) => [r.id, r.name]));
+  }
+
   async people(ids: readonly string[]): Promise<{ id: string; displayName: string }[]> {
     return this.tx
       .select({ id: users.id, displayName: users.displayName })
@@ -197,6 +260,43 @@ export class WishWrites extends WishQueries {
       .where(and(eq(giftCards.giftId, giftId), alive(giftCards)))
       .for('update');
     return row ?? null;
+  }
+
+  /**
+   * The live thread of a wish under its document lock, taken after the wish and its gift
+   * (wish-threads D8), so a commit of it lands before this flow or sees what it did.
+   */
+  async lockThreadOf(wishId: string): Promise<ThreadRow | null> {
+    const row = await this.threadOfWish(wishId);
+    if (!row) return null;
+    await lockSpaceDocument(this.tx, row.id);
+    return row;
+  }
+
+  /** The live thread of a wish, opened or written; the caller holds the wish's lock. */
+  async threadOfWish(wishId: string): Promise<ThreadRow | null> {
+    const [row] = await this.tx
+      .select()
+      .from(wishThreads)
+      .where(and(eq(wishThreads.wishId, wishId), alive(wishThreads)));
+    return row ?? null;
+  }
+
+  /** A wish's thread on a new document (D1, D8); the caller holds the wish's lock. */
+  async insertThread(
+    row: typeof wishThreads.$inferInsert & { generationId: string; baseline: Uint8Array },
+  ): Promise<ThreadRow> {
+    const { generationId, baseline, ...thread } = row;
+    await insertSpaceDocument(this.tx, { id: thread.id, generationId, baseline });
+    const [inserted] = await this.tx.insert(wishThreads).values(thread).returning();
+    return inserted!;
+  }
+
+  async deleteThread(id: string, by: string): Promise<void> {
+    await this.tx
+      .update(wishThreads)
+      .set({ deletedAt: new Date(), deletedBy: by })
+      .where(eq(wishThreads.id, id));
   }
 
   async insertWish(row: typeof wishes.$inferInsert): Promise<WishRow> {

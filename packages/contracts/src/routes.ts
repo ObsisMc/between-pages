@@ -59,6 +59,7 @@ import {
   EditWishRequest,
   GiftParams,
   GiftResponse,
+  OpenWishThreadResponse,
   PrepareGiftRequest,
   ReceiveWishResponse,
   SaveCardRequest,
@@ -66,6 +67,8 @@ import {
   SetGiftOccasionRequest,
   WishParams,
   WishResponse,
+  WishThreadParams,
+  WishThreadStateResponse,
   WishesResponse,
 } from './wishes.ts';
 import {
@@ -563,6 +566,25 @@ export const routes = {
     params: WishParams,
     body: ActionRequest,
     response: DeletedResponse,
+  },
+  openWishThread: {
+    method: 'POST',
+    path: '/api/wishes/:wishId/thread',
+    summary:
+      'Opens the thread under a wish still on either list, made the first time either of the two opens it; the same one after that.',
+    access: 'user',
+    params: WishParams,
+    body: EmptyRequest,
+    response: OpenWishThreadResponse,
+  },
+  wishThread: {
+    method: 'GET',
+    path: '/api/wish-threads/:threadId',
+    summary:
+      "One wish's thread as it opens, with its committed state; read-only once the wish is on the gift wall.",
+    access: 'user',
+    params: WishThreadParams,
+    response: WishThreadStateResponse,
   },
   receiveWish: {
     method: 'POST',

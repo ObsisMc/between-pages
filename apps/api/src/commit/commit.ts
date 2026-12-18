@@ -51,6 +51,7 @@ export type CommitOutcome =
         | 'STALE_CONTEXT'
         | 'EDIT_REJECTED'
         | 'SPACE_READ_ONLY'
+        | 'THREAD_CLOSED'
       >;
       reason?: RejectReason;
       index?: number;
@@ -137,10 +138,12 @@ export function createCommitService(store: Store) {
           // they opened; an old share's request never turns into a personal one (D7). The
           // diary lock orders this check against freezing: a batch either commits inside
           // the epoch, before it froze, or is refused (invariant 16).
-          // A page has no epochs: the open binding decides (shared-pages D7), and the lock
-          // order holds it, so a commit lands before unbinding or is refused.
+          // A page or a thread has no epochs: the open binding decides (shared-pages D7), and
+          // the lock order holds it, so a commit lands before unbinding or is refused. A
+          // thread also takes no text once its wish is received (wish-threads D3, D8).
           if (page?.deleted) return { ok: false, code: 'NOT_FOUND' };
           if (page && !page.open) return { ok: false, code: 'SPACE_READ_ONLY' };
+          if (page?.closed) return { ok: false, code: 'THREAD_CLOSED' };
           const live = page
             ? null
             : ((await locked.epochs.liveEpochs([diary.id])).get(diary.id) ?? null);
@@ -179,7 +182,7 @@ export function createCommitService(store: Store) {
             claimedClientIds: result.claimedClientIds,
             state: () => Y.encodeStateAsUpdate(state.doc),
           });
-          if (page) await locked.notePageWritten(page, actor, batch.batchId, digest);
+          if (page) await locked.noteSpaceWritten(page, actor, batch.batchId, digest);
           else await registerBackups(locked, version, live);
           for (const clientId of result.claimedClientIds) state.bindings.set(clientId, actor);
           accepted = { ...state, version };
@@ -230,7 +233,7 @@ export function createCommitService(store: Store) {
       lookup: ReceiptLookup,
     ): Promise<Receipt | null | 'NOT_FOUND'> {
       return store.read(async (queries) => {
-        const participants = await queries.pageParticipants(diaryId);
+        const participants = await queries.spaceDocumentParticipants(diaryId);
         if (participants) {
           if (!participants.includes(actor)) return 'NOT_FOUND';
         } else {

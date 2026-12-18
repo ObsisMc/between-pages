@@ -43,6 +43,7 @@
                   "GOOGLE_DISCONNECTING",
                   "GOOGLE_ACCOUNT_IN_USE",
                   "SPACE_READ_ONLY",
+                  "THREAD_CLOSED",
                   "RECORD_STALE",
                   "RECORD_EXISTS",
                   "INVITE_LIMIT"
@@ -1667,7 +1668,8 @@
           "gift",
           "gift_card",
           "anniversary",
-          "shared_page"
+          "shared_page",
+          "wish_thread"
         ]
       },
       "StampInput": {
@@ -2601,6 +2603,41 @@
           }
         ]
       },
+      "WishThreadInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "unread": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "new",
+                  "edited",
+                  "acted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mark": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "unread",
+          "mark"
+        ]
+      },
       "WishInput": {
         "type": "object",
         "properties": {
@@ -2671,6 +2708,16 @@
               }
             ]
           },
+          "thread": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WishThreadInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unread": {
             "anyOf": [
               {
@@ -2704,6 +2751,7 @@
           "createdAt",
           "updatedAt",
           "preparingGiftId",
+          "thread",
           "unread",
           "mark"
         ]
@@ -2899,6 +2947,16 @@
               }
             ]
           },
+          "thread": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WishThreadInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "revision": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -2947,6 +3005,7 @@
           "anniversary",
           "occasionSet",
           "card",
+          "thread",
           "revision",
           "createdAt",
           "unread",
@@ -3012,6 +3071,49 @@
           "mark"
         ]
       },
+      "ThreadDeletionNoteInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deleted": {
+            "$ref": "#/components/schemas/StampInput"
+          },
+          "unread": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "new",
+                  "edited",
+                  "acted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mark": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "deleted",
+          "unread",
+          "mark"
+        ]
+      },
       "WishesResponseInput": {
         "type": "object",
         "properties": {
@@ -3053,6 +3155,12 @@
             "items": {
               "$ref": "#/components/schemas/DeletionNoteInput"
             }
+          },
+          "threadNotes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadDeletionNoteInput"
+            }
           }
         },
         "required": [
@@ -3063,7 +3171,8 @@
           "theirs",
           "preparing",
           "wall",
-          "notes"
+          "notes",
+          "threadNotes"
         ]
       },
       "CreateWishRequestInput": {
@@ -3390,6 +3499,75 @@
         },
         "required": [
           "deleted"
+        ]
+      },
+      "OpenWishThreadResponseInput": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/WishThreadInput"
+          }
+        },
+        "required": [
+          "thread"
+        ]
+      },
+      "WishThreadStateResponseInput": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/WishThreadInput"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "periodId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "state": {
+            "type": "string",
+            "format": "base64",
+            "contentEncoding": "base64",
+            "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+          },
+          "bindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientBindingInput"
+            }
+          }
+        },
+        "required": [
+          "thread",
+          "readOnly",
+          "closed",
+          "periodId",
+          "generationId",
+          "seq",
+          "state",
+          "bindings"
         ]
       },
       "ReceiveWishResponseInput": {
@@ -4430,6 +4608,7 @@
                   "GOOGLE_DISCONNECTING",
                   "GOOGLE_ACCOUNT_IN_USE",
                   "SPACE_READ_ONLY",
+                  "THREAD_CLOSED",
                   "RECORD_STALE",
                   "RECORD_EXISTS",
                   "INVITE_LIMIT"
@@ -6101,7 +6280,8 @@
           "gift",
           "gift_card",
           "anniversary",
-          "shared_page"
+          "shared_page",
+          "wish_thread"
         ]
       },
       "Stamp": {
@@ -7051,6 +7231,42 @@
           }
         ]
       },
+      "WishThread": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "unread": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "new",
+                  "edited",
+                  "acted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mark": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "unread",
+          "mark"
+        ],
+        "additionalProperties": false
+      },
       "Wish": {
         "type": "object",
         "properties": {
@@ -7121,6 +7337,16 @@
               }
             ]
           },
+          "thread": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WishThread"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unread": {
             "anyOf": [
               {
@@ -7154,6 +7380,7 @@
           "createdAt",
           "updatedAt",
           "preparingGiftId",
+          "thread",
           "unread",
           "mark"
         ],
@@ -7352,6 +7579,16 @@
               }
             ]
           },
+          "thread": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WishThread"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "revision": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -7400,6 +7637,7 @@
           "anniversary",
           "occasionSet",
           "card",
+          "thread",
           "revision",
           "createdAt",
           "unread",
@@ -7467,6 +7705,50 @@
         ],
         "additionalProperties": false
       },
+      "ThreadDeletionNote": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deleted": {
+            "$ref": "#/components/schemas/Stamp"
+          },
+          "unread": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "new",
+                  "edited",
+                  "acted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mark": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "deleted",
+          "unread",
+          "mark"
+        ],
+        "additionalProperties": false
+      },
       "WishesResponse": {
         "type": "object",
         "properties": {
@@ -7508,6 +7790,12 @@
             "items": {
               "$ref": "#/components/schemas/DeletionNote"
             }
+          },
+          "threadNotes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadDeletionNote"
+            }
           }
         },
         "required": [
@@ -7518,7 +7806,8 @@
           "theirs",
           "preparing",
           "wall",
-          "notes"
+          "notes",
+          "threadNotes"
         ],
         "additionalProperties": false
       },
@@ -7848,6 +8137,77 @@
         },
         "required": [
           "deleted"
+        ],
+        "additionalProperties": false
+      },
+      "OpenWishThreadResponse": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/WishThread"
+          }
+        },
+        "required": [
+          "thread"
+        ],
+        "additionalProperties": false
+      },
+      "WishThreadStateResponse": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/WishThread"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "periodId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "state": {
+            "type": "string",
+            "format": "base64",
+            "contentEncoding": "base64",
+            "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+          },
+          "bindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientBinding"
+            }
+          }
+        },
+        "required": [
+          "thread",
+          "readOnly",
+          "closed",
+          "periodId",
+          "generationId",
+          "seq",
+          "state",
+          "bindings"
         ],
         "additionalProperties": false
       },
@@ -10500,6 +10860,96 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeletedResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wishes/{wishId}/thread": {
+      "post": {
+        "summary": "Opens the thread under a wish still on either list, made the first time either of the two opens it; the same one after that.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "wishId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenWishThreadResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wish-threads/{threadId}": {
+      "get": {
+        "summary": "One wish's thread as it opens, with its committed state; read-only once the wish is on the gift wall.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "threadId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishThreadStateResponse"
                 }
               }
             }
