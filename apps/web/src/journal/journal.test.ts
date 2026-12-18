@@ -76,6 +76,18 @@ const receiptOf = (
 });
 
 describe('journal', () => {
+  it('[adr:wish-threads#9] lists shared pages and wish threads apart, so neither takes the other for deleted', async () => {
+    const journal = await journalOf(crypto.randomUUID());
+    const PAGE = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e50';
+    const THREAD = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e51';
+    const base = { generationId: GENERATION, seq: 0, state: empty(), bindings: [] };
+    await journal.install({ ...base, diaryId: DIARY });
+    await journal.install({ ...base, diaryId: PAGE, page: true });
+    await journal.install({ ...base, diaryId: THREAD, page: 'thread' });
+    expect(await journal.pages('page')).toEqual([PAGE]);
+    expect(await journal.pages('thread')).toEqual([THREAD]);
+  });
+
   it('[adr:diary-collaboration-kernel#22] orders operations by one sequence shared by every tab, not by ID', async () => {
     const { journal: tab1, userId } = await setup();
     const tab2 = await journalOf(userId);

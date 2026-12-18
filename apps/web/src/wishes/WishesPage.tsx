@@ -39,6 +39,7 @@ import {
   cn,
 } from '../ui/index.ts';
 import { MarkdownText } from '../day-text/index.ts';
+import { DraftList, useLeftDrafts } from '../diary/index.ts';
 import { MarkdownField } from '../markdown-field/index.ts';
 import {
   useOccasions,
@@ -50,11 +51,14 @@ import {
   type Wish,
   type WishesView,
 } from './queries.ts';
+import { PastThread, THREAD_GOES_NOTE, WishThread, partnerWroteIn } from './WishThread.tsx';
 
 // The wishes page (wishes-and-gifts ADR): both wish lists with links and hearts (D1), the
 // caller's own gifts in preparation with their cards (D2, D3), revealing (D4), the gift wall
 // with its date and occasion (D5), and notes of records the partner deleted (space-records
 // D6). A gift in preparation exists only in the giver's answers, so nothing here hides it.
+// Each wish has a thread for the two to write in, following its gift to the wall
+// (wish-threads ADR).
 // The four lists are tabs (digital-paper-interface D3); every panel stays mounted, hidden
 // while another shows, so a half-written card survives a switch, and a hidden record is not
 // on screen, so it is never reported as seen.
@@ -361,21 +365,33 @@ function MyWish({
                 size="sm"
                 disabled={write.busy}
                 onClick={() =>
-                  window.confirm(`删除"${wish.name}"？${COPY_STAYS_NOTE}`) &&
-                  void write
-                    .run(() =>
-                      callApi('deleteWish', {
-                        params: { wishId: wish.id },
-                        body: { requestId: deleteId },
-                      }),
-                    )
-                    .then((ok) => ok && renewDelete())
+                  void partnerWroteIn(wish.thread, view.partner.id).then(
+                    (wrote) =>
+                      window.confirm(
+                        `删除"${wish.name}"？${wrote ? THREAD_GOES_NOTE : ''}${COPY_STAYS_NOTE}`,
+                      ) &&
+                      void write
+                        .run(() =>
+                          callApi('deleteWish', {
+                            params: { wishId: wish.id },
+                            body: { requestId: deleteId },
+                          }),
+                        )
+                        .then((ok) => ok && renewDelete()),
+                  )
                 }
               >
                 删除
               </Button>
             </Actions>
           )}
+          <WishThread
+            me={view.me.id}
+            wishId={wish.id}
+            thread={wish.thread}
+            readOnly={view.readOnly}
+            report={report}
+          />
         </>
       )}
       <Refusal text={write.error} />
@@ -446,6 +462,13 @@ function TheirWish({
           </Actions>
         )
       )}
+      <WishThread
+        me={view.me.id}
+        wishId={wish.id}
+        thread={wish.thread}
+        readOnly={view.readOnly}
+        report={report}
+      />
       <Refusal text={write.error} />
     </Record>
   );
@@ -642,6 +665,7 @@ function WallGift({
       </p>
       <LinkPreview link={gift.link} preview={gift.preview} />
       {gift.card && <WallCard card={gift.card} report={report} />}
+      {gift.thread && <PastThread me={view.me.id} thread={gift.thread} report={report} />}
       {(gift.revealed || gift.dateSet || gift.occasionSet) && (
         <p className="mt-2">
           {gift.revealed && (
@@ -737,15 +761,20 @@ function WallGift({
                     size="sm"
                     disabled={write.busy}
                     onClick={() =>
-                      window.confirm(`从礼物墙删除"${gift.name}"？${COPY_STAYS_NOTE}`) &&
-                      void write
-                        .run(() =>
-                          callApi('deleteGift', {
-                            params: { giftId: gift.id },
-                            body: { requestId: deleteId },
-                          }),
-                        )
-                        .then((ok) => ok && renewDelete())
+                      void partnerWroteIn(gift.thread, view.partner.id).then(
+                        (wrote) =>
+                          window.confirm(
+                            `从礼物墙删除"${gift.name}"？${wrote ? THREAD_GOES_NOTE : ''}${COPY_STAYS_NOTE}`,
+                          ) &&
+                          void write
+                            .run(() =>
+                              callApi('deleteGift', {
+                                params: { giftId: gift.id },
+                                body: { requestId: deleteId },
+                              }),
+                            )
+                            .then((ok) => ok && renewDelete()),
+                      )
                     }
                   >
                     删除
@@ -924,6 +953,32 @@ function Note({
   );
 }
 
+/** A thread deleted with its wish or wall gift after the viewer wrote in it (D6). */
+function ThreadNote({
+  note,
+  view,
+  report,
+}: {
+  note: WishesView['threadNotes'][number];
+  view: WishesView;
+  report: (t: SeenTarget) => void;
+}) {
+  const ref = useSeen(
+    note.unread ? { type: 'wish_thread', id: note.id, mark: note.mark } : null,
+    report,
+  );
+  return (
+    <li
+      id={elementId('note', note.id)}
+      ref={ref}
+      className="rounded-xl bg-accent px-4 py-3 text-sm"
+    >
+      {view.partner.displayName} 删了"{note.name}"（你留过言）· {dayText(note.deleted.at)}{' '}
+      <UnreadLabel unread={note.unread ? 'new' : null} />
+    </li>
+  );
+}
+
 function TabDot({ on }: { on: boolean }) {
   return on ? (
     <span className="size-1.5 rounded-full bg-warm" role="img" aria-label="有新内容" />
@@ -935,6 +990,12 @@ export function WishesPage() {
   const report = useSeenReporter(wishesKey);
   const [tab, setTab] = useState<Tab>('theirs');
   const view = wishes.data;
+  // Input left in a thread deleted while this device was away (wish-threads 失败与恢复).
+  const left = useLeftDrafts(
+    view?.me.id,
+    view && [...view.mine, ...view.theirs, ...view.wall].flatMap((r) => r.thread?.id ?? []),
+    'thread',
+  );
   if (wishes.isError)
     return (
       <Page>
@@ -948,9 +1009,13 @@ export function WishesPage() {
     );
   if (!view) return <Page className="text-ink-soft">正在打开…</Page>;
   const unread = {
-    theirs: view.theirs.filter((w) => w.unread).map((w) => elementId('wish', w.id)),
-    mine: view.mine.filter((w) => w.unread).map((w) => elementId('wish', w.id)),
-    wall: view.wall.filter((g) => g.unread || g.card?.unread).map((g) => elementId('gift', g.id)),
+    theirs: view.theirs
+      .filter((w) => w.unread || w.thread?.unread)
+      .map((w) => elementId('wish', w.id)),
+    mine: view.mine.filter((w) => w.unread || w.thread?.unread).map((w) => elementId('wish', w.id)),
+    wall: view.wall
+      .filter((g) => g.unread || g.card?.unread || g.thread?.unread)
+      .map((g) => elementId('gift', g.id)),
   };
   const tabOf = (id: string): Tab | null =>
     view.theirs.some((w) => elementId('wish', w.id) === id)
@@ -974,6 +1039,7 @@ export function WishesPage() {
   // In tab order, after the notes on top, so "下一处" walks through the tabs.
   const unreadIds = [
     ...view.notes.filter((n) => n.unread).map((n) => elementId('note', n.id)),
+    ...view.threadNotes.filter((n) => n.unread).map((n) => elementId('note', n.id)),
     ...unread.theirs,
     ...unread.mine,
     ...unread.wall,
@@ -1008,10 +1074,21 @@ export function WishesPage() {
         />
         {view.readOnly && <ReadOnlyNotice />}
         <UnreadJump ids={unreadIds} show={reveal} />
-        {view.notes.length > 0 && (
+        {left.drafts.length > 0 && (
+          <section className="mb-6" aria-label="已删除留言里没保存的内容">
+            <p className="text-sm text-ink-soft">
+              这些内容写在已被删除的心愿留言里，没有保存，可以复制。
+            </p>
+            <DraftList drafts={left.drafts} onDelete={(ids) => void left.remove(ids)} />
+          </section>
+        )}
+        {view.notes.length + view.threadNotes.length > 0 && (
           <ul className="mb-6 grid gap-2">
             {view.notes.map((n) => (
               <Note key={n.id} note={n} view={view} report={report} />
+            ))}
+            {view.threadNotes.map((n) => (
+              <ThreadNote key={n.id} note={n} view={view} report={report} />
             ))}
           </ul>
         )}

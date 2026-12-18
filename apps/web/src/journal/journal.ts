@@ -23,8 +23,11 @@ export type Baseline = {
   generationId: string;
   /** The partner's live epoch this copy belongs to; absent on the owner's own diary. */
   epochId?: string;
-  /** A shared page's document, which can be deleted under its writer (shared-pages D7). */
-  page?: true;
+  /**
+   * A document that can be deleted under its writer: a shared page (`true`, as stored before
+   * threads; shared-pages D7) or a wish's thread (wish-threads D8).
+   */
+  page?: true | 'thread';
   /**
    * A shared page's binding period, absent while unbound. Part of the context: input
    * written in one period is never sent in another, it becomes drafts (shared-pages D4).
@@ -144,8 +147,8 @@ export type Journal<Intent = unknown> = {
    */
   reject(diaryId: string, batchId: string, reason: DraftReason): Promise<Draft<Intent>[]>;
   drafts(diaryId: string): Promise<Draft<Intent>[]>;
-  /** The shared pages this device holds a copy of, for input left on a deleted one. */
-  pages(): Promise<string[]>;
+  /** The shared pages or threads this device holds a copy of, for input left on a deleted one. */
+  pages(kind: 'page' | 'thread'): Promise<string[]>;
   deleteDraft(draftId: string): Promise<void>;
   close(): void;
 };
@@ -466,10 +469,11 @@ export async function openJournal<Intent = unknown>(userId: string): Promise<Jou
         return drafts.sort((a, b) => a.localSequence - b.localSequence);
       }),
 
-    pages: () =>
+    pages: (kind) =>
       run([BASELINES], 'readonly', async (tx) => {
         const baselines = await request<Baseline[]>(tx.objectStore(BASELINES).getAll());
-        return baselines.filter((b) => b.page).map((b) => b.diaryId);
+        const wanted = kind === 'thread' ? 'thread' : true;
+        return baselines.filter((b) => b.page === wanted).map((b) => b.diaryId);
       }),
 
     deleteDraft: (draftId) =>

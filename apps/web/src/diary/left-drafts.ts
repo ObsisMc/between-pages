@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, callApi } from '../api/client.ts';
-import type { DiaryDraft } from '../diary/index.ts';
 import { openJournal, type Journal } from '../journal/index.ts';
+import type { DiaryDraft } from './session.ts';
 
 type Editing = DiaryDraft['intent'];
+type Kind = 'page' | 'thread';
 
 /**
- * Whether the server says the page is gone. A list, even a fresh one, can leave out a page
+ * Whether the server says the document is gone. A list, even a fresh one, can leave out one
  * just made in another tab, whose input must still be sent; nothing else settles it.
  */
-async function goneOnServer(pageId: string) {
+async function goneOnServer(kind: Kind, id: string) {
   try {
-    await callApi('sharedPage', { params: { pageId } });
+    if (kind === 'thread') await callApi('wishThread', { params: { threadId: id } });
+    else await callApi('sharedPage', { params: { pageId: id } });
     return false;
   } catch (error) {
     return error instanceof ApiError && error.code === 'NOT_FOUND';
@@ -19,31 +21,36 @@ async function goneOnServer(pageId: string) {
 }
 
 /**
- * Input left on this device for pages the server no longer lists (shared-pages 失败与恢复):
- * deleted while this device was offline, they can no longer be opened, so their text is
- * shown here, and stays until the user deletes it. `listed` is undefined until the server
- * has answered, since being offline says nothing about a page.
+ * Input left on this device for documents the server no longer lists (shared-pages and
+ * wish-threads 失败与恢复): deleted while this device was offline, they can no longer be
+ * opened, so their text is shown here, and stays until the user deletes it. `listed` is
+ * undefined until the server has answered, since being offline says nothing about a
+ * document.
  */
-export function useLeftDrafts(userId: string | undefined, listed: readonly string[] | undefined) {
+export function useLeftDrafts(
+  userId: string | undefined,
+  listed: readonly string[] | undefined,
+  kind: Kind,
+) {
   const [drafts, setDrafts] = useState<DiaryDraft[]>([]);
   const known = listed?.join();
 
   const collect = useCallback(
     async (journal: Journal<Editing>) => {
       const kept = new Set(known?.split(','));
-      const gone = (await journal.pages()).filter((id) => !kept.has(id));
+      const unlisted = (await journal.pages(kind)).filter((id) => !kept.has(id));
       const left: DiaryDraft[] = [];
-      for (const pageId of gone) {
-        if (!(await goneOnServer(pageId))) continue;
-        await journal.retire(pageId, async (batchId) => {
+      for (const id of unlisted) {
+        if (!(await goneOnServer(kind, id))) continue;
+        await journal.retire(id, async (batchId) => {
           const query = { batchId };
-          return (await callApi('receipt', { params: { diaryId: pageId }, query })).receipt;
+          return (await callApi('receipt', { params: { diaryId: id }, query })).receipt;
         });
-        left.push(...(await journal.drafts(pageId)));
+        left.push(...(await journal.drafts(id)));
       }
       return left;
     },
-    [known],
+    [known, kind],
   );
 
   useEffect(() => {
