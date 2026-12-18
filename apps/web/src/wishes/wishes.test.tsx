@@ -22,6 +22,7 @@ const wish = (over: object = {}) => ({
   preparingGiftId: null,
   unread: null,
   mark: 0,
+  thread: null,
   ...over,
 });
 const gift = (over: object = {}) => ({
@@ -45,6 +46,7 @@ const gift = (over: object = {}) => ({
   createdAt: AT,
   unread: null,
   mark: 0,
+  thread: null,
   ...over,
 });
 const view = (over: object = {}) => ({
@@ -56,6 +58,7 @@ const view = (over: object = {}) => ({
   preparing: [],
   wall: [],
   notes: [],
+  threadNotes: [],
   ...over,
 });
 const routes = [{ path: '/wishes', element: <WishesPage /> }];

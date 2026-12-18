@@ -31,6 +31,7 @@ export const ErrorCode = z.enum([
   'GOOGLE_DISCONNECTING',
   'GOOGLE_ACCOUNT_IN_USE',
   'SPACE_READ_ONLY',
+  'THREAD_CLOSED',
   'RECORD_STALE',
   'RECORD_EXISTS',
   'INVITE_LIMIT',
@@ -78,6 +79,7 @@ export const errorStatus = {
   GOOGLE_DISCONNECTING: 409,
   GOOGLE_ACCOUNT_IN_USE: 409,
   SPACE_READ_ONLY: 409,
+  THREAD_CLOSED: 409,
   RECORD_STALE: 409,
   RECORD_EXISTS: 409,
   // in-app-invitation-by-email D6: five addressed invitations in 24 hours per inviter.
@@ -130,6 +132,8 @@ export const errorCategory = {
   // since it was loaded; or the space may hold only one such record (anniversaries D1).
   // The screen explains and reloads.
   SPACE_READ_ONLY: 'show',
+  // A wish's thread once the wish is received (wish-threads D3): read-only on the wall.
+  THREAD_CLOSED: 'show',
   RECORD_STALE: 'show',
   RECORD_EXISTS: 'show',
   INVITE_LIMIT: 'show',

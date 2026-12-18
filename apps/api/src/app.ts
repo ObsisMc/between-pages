@@ -238,6 +238,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   contractRoute('createWish', wishes.createWish);
   contractRoute('editWish', wishes.editWish);
   contractRoute('deleteWish', wishes.deleteWish);
+  contractRoute('openWishThread', wishes.openWishThread);
+  contractRoute('wishThread', wishes.wishThread);
   contractRoute('receiveWish', wishes.receiveWish);
   contractRoute('prepareGift', wishes.prepareGift);
   contractRoute('editGift', wishes.editGift);
@@ -297,7 +299,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     publicOrigin: deps.publicOrigin,
     currentUser: deps.currentUser,
     diaries,
-    sharedPages: services.sharedPages,
+    spaceDocuments: {
+      // Diaries are tried first by the socket; what is left is a page or a wish's thread.
+      catchUp: async (viewer, documentId, generationId, knownSeq) =>
+        (await store.read((q) => q.spaceDocumentKind(documentId))) === 'wish_thread'
+          ? services.wishes.threadCatchUp(viewer, documentId, generationId, knownSeq)
+          : services.sharedPages.catchUp(viewer, documentId, generationId, knownSeq),
+    },
     reader,
     commit,
     events,

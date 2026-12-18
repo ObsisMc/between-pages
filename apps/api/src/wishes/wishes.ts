@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import * as Y from 'yjs';
+import { createDiaryDoc } from '@between-pages/collab';
 import type { BodyOf, ResponseOf } from '@between-pages/contracts';
 import { isoDateIn } from '@between-pages/time';
 import {
@@ -8,18 +10,20 @@ import {
   keyOf,
   requestDigest,
   type RecordRef,
+  type DeletionNote,
   type Refusal,
   type SpaceRecords,
   type UnreadItem,
   type Unseen,
   type WriteContext,
 } from '../space-records/space-records.ts';
-import type { Tx } from '../store/store.ts';
+import { DiaryQueries, type Tx } from '../store/store.ts';
 import {
   WishQueries,
   WishWrites,
   type CardRow,
   type GiftRow,
+  type ThreadDocument,
   type WishRow,
 } from '../store/wishes.ts';
 
@@ -30,16 +34,37 @@ import {
 
 type Wish = ResponseOf<'createWish'>['wish'];
 type Gift = ResponseOf<'prepareGift'>['gift'];
+type Thread = ResponseOf<'openWishThread'>['thread'];
+
+/** Binary state, turned to the wire's base64 by the route (wish-threads D8). */
+export type ThreadView = {
+  thread: Thread;
+  readOnly: boolean;
+  closed: boolean;
+  periodId: string | null;
+  generationId: string;
+  seq: number;
+  state: Uint8Array;
+  bindings: Map<number, string>;
+};
 type Present = {
   tx: Tx;
   caller: string;
+  spaceId: string;
   unseen: (refs: readonly RecordRef[]) => Promise<Map<string, Unseen>>;
 };
 
 const wishRef = (id: string): RecordRef => ({ type: 'wish', id });
 const giftRef = (id: string): RecordRef => ({ type: 'gift', id });
 const cardRef = (id: string): RecordRef => ({ type: 'gift_card', id });
+const threadRef = (id: string): RecordRef => ({ type: 'wish_thread', id });
 const NOTHING_NEW: Unseen = { unread: null, mark: 0 };
+const EMPTY_BASELINE = Y.encodeStateAsUpdate(createDiaryDoc());
+
+const threadBody = (row: ThreadDocument, unseen: Map<string, Unseen>): Thread => ({
+  id: row.id,
+  ...(unseen.get(keyOf(threadRef(row.id))) ?? NOTHING_NEW),
+});
 
 const stamp = (by: string | null, at: Date | null) =>
   by && at ? { by, at: at.toISOString() } : null;
@@ -73,7 +98,12 @@ const copiedPreview = (row: WishRow) => ({
   previewReadAt: row.previewReadAt,
 });
 
-function wishBody(row: WishRow, unseen: Unseen, preparingGiftId: string | null): Wish {
+function wishBody(
+  row: WishRow,
+  unseen: Unseen,
+  preparingGiftId: string | null,
+  thread: Thread | null,
+): Wish {
   return {
     id: row.id,
     authorId: row.authorId,
@@ -86,11 +116,17 @@ function wishBody(row: WishRow, unseen: Unseen, preparingGiftId: string | null):
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     preparingGiftId,
+    thread,
     ...unseen,
   };
 }
 
-function giftBody(row: GiftRow, card: CardRow | undefined, unseen: Map<string, Unseen>): Gift {
+function giftBody(
+  row: GiftRow,
+  card: CardRow | undefined,
+  thread: Thread | null,
+  unseen: Map<string, Unseen>,
+): Gift {
   return {
     id: row.id,
     authorId: row.authorId,
@@ -118,28 +154,49 @@ function giftBody(row: GiftRow, card: CardRow | undefined, unseen: Map<string, U
           ...(unseen.get(keyOf(cardRef(card.id))) ?? NOTHING_NEW),
         }
       : null,
+    thread,
     revision: row.revision,
     createdAt: row.createdAt.toISOString(),
     ...(unseen.get(keyOf(giftRef(row.id))) ?? NOTHING_NEW),
   };
 }
 
+/**
+ * Gifts as the caller sees them. A gift on the wall shows the thread of the wish it came
+ * from (wish-threads D4); one in preparation shows none, the wish's own is on the list.
+ */
 async function giftsOut(ctx: Present, rows: GiftRow[]): Promise<Gift[]> {
-  const cards = await new WishQueries(ctx.tx).cards(
+  const q = new WishQueries(ctx.tx);
+  const cards = await q.cards(
     ctx.caller,
     rows.map((g) => g.id),
   );
   const cardOf = new Map(cards.map((c) => [c.giftId, c]));
+  const threads = await q.threads(
+    ctx.spaceId,
+    rows.flatMap((g) => (g.status === 'revealed' && g.wishId ? [g.wishId] : [])),
+  );
+  const threadOf = new Map(threads.map((t) => [t.wishId, t]));
   const unseen = await ctx.unseen([
     ...rows.map((g) => giftRef(g.id)),
     ...cards.map((c) => cardRef(c.id)),
+    ...threads.map((t) => threadRef(t.id)),
   ]);
-  return rows.map((g) => giftBody(g, cardOf.get(g.id), unseen));
+  return rows.map((g) => {
+    const thread = g.status === 'revealed' && g.wishId ? threadOf.get(g.wishId) : undefined;
+    return giftBody(g, cardOf.get(g.id), thread ? threadBody(thread, unseen) : null, unseen);
+  });
 }
 
 async function wishOut(ctx: Present, row: WishRow): Promise<Wish> {
-  const unseen = await ctx.unseen([wishRef(row.id)]);
-  return wishBody(row, unseen.get(keyOf(wishRef(row.id)))!, null);
+  const [thread] = await new WishQueries(ctx.tx).threads(ctx.spaceId, [row.id]);
+  const unseen = await ctx.unseen([wishRef(row.id), ...(thread ? [threadRef(thread.id)] : [])]);
+  return wishBody(
+    row,
+    unseen.get(keyOf(wishRef(row.id)))!,
+    null,
+    thread ? threadBody(thread, unseen) : null,
+  );
 }
 
 /**
@@ -170,6 +227,18 @@ export function createWishService(records: SpaceRecords) {
     return revealed;
   }
 
+  /**
+   * Deletes a wish's thread with the wish or the gift it became (D6), under its document
+   * lock, last in the lock order (D8); who wrote in it gets a deletion note.
+   */
+  async function deleteThreadOf(ctx: WriteContext, wishId: string) {
+    const w = writes(ctx);
+    const thread = await w.lockThreadOf(wishId);
+    if (!thread) return;
+    await w.deleteThread(thread.id, ctx.caller);
+    await ctx.changed(threadRef(thread.id), 'delete', null);
+  }
+
   const action = (route: string, input: unknown, requestId: string) => ({
     id: requestId,
     digest: requestDigest(route, input),
@@ -191,18 +260,38 @@ export function createWishService(records: SpaceRecords) {
           q.wall(ctx.spaceId),
           q.people([caller, ctx.partnerId]),
         ]);
-        const unseen = await ctx.unseen(listed.map((w) => wishRef(w.id)));
+        const threads = await q.threads(
+          ctx.spaceId,
+          listed.map((w) => w.id),
+        );
+        const threadOf = new Map(threads.map((t) => [t.wishId, t]));
+        const unseen = await ctx.unseen([
+          ...listed.map((w) => wishRef(w.id)),
+          ...threads.map((t) => threadRef(t.id)),
+        ]);
         const preparingFor = new Map(
           preparing.flatMap((g) => (g.wishId ? [[g.wishId, g.id] as const] : [])),
         );
-        const wishOf = (w: WishRow) =>
-          wishBody(w, unseen.get(keyOf(wishRef(w.id)))!, preparingFor.get(w.id) ?? null);
+        const wishOf = (w: WishRow) => {
+          const thread = threadOf.get(w.id);
+          return wishBody(
+            w,
+            unseen.get(keyOf(wishRef(w.id)))!,
+            preparingFor.get(w.id) ?? null,
+            thread ? threadBody(thread, unseen) : null,
+          );
+        };
         const notes = await ctx.deletionNotes(['wish', 'gift']);
         const names = await q.names(
           caller,
           notes.filter((n) => n.ref.type === 'wish').map((n) => n.ref.id),
           notes.filter((n) => n.ref.type === 'gift').map((n) => n.ref.id),
         );
+        // A thread deleted with its wish or gift, after the caller wrote in it (D6).
+        const threadNotes = await ctx.deletionNotes(['wish_thread']);
+        const threadNames = await q.threadNames(threadNotes.map((n) => n.ref.id));
+        const newestFirst = (a: DeletionNote, b: DeletionNote) =>
+          b.deletedAt.getTime() - a.deletedAt.getTime();
         const person = (id: string) => people.find((p) => p.id === id)!;
         return {
           me: person(caller),
@@ -212,17 +301,22 @@ export function createWishService(records: SpaceRecords) {
           theirs: listed.filter((w) => w.authorId !== caller).map(wishOf),
           preparing: await giftsOut(ctx, preparing),
           wall: await giftsOut(ctx, wall),
-          notes: notes
-            .sort((a, b) => b.deletedAt.getTime() - a.deletedAt.getTime())
-            .map((n) => ({
-              type: n.ref.type as 'wish' | 'gift',
-              id: n.ref.id,
-              name: names.get(n.ref.id) ?? '',
-              deleted: { by: n.deletedBy, at: n.deletedAt.toISOString() },
-              acted: n.acted.has('prepare') ? ('prepared' as const) : ('acted' as const),
-              unread: n.unread ? ('acted' as const) : null,
-              mark: n.mark,
-            })),
+          notes: notes.sort(newestFirst).map((n) => ({
+            type: n.ref.type as 'wish' | 'gift',
+            id: n.ref.id,
+            name: names.get(n.ref.id) ?? '',
+            deleted: { by: n.deletedBy, at: n.deletedAt.toISOString() },
+            acted: n.acted.has('prepare') ? ('prepared' as const) : ('acted' as const),
+            unread: n.unread ? ('acted' as const) : null,
+            mark: n.mark,
+          })),
+          threadNotes: threadNotes.sort(newestFirst).map((n) => ({
+            id: n.ref.id,
+            name: threadNames.get(n.ref.id) ?? '',
+            deleted: { by: n.deletedBy, at: n.deletedAt.toISOString() },
+            unread: n.unread ? ('acted' as const) : null,
+            mark: n.mark,
+          })),
         };
       });
     },
@@ -244,7 +338,8 @@ export function createWishService(records: SpaceRecords) {
 
     /**
      * Every record holding something the caller has not seen (space-records D8): wishes,
-     * gifts in preparation and on the wall, their cards, and deletion notes.
+     * gifts in preparation and on the wall, their cards, the threads of both (wish-threads
+     * D5), and deletion notes.
      */
     async unreadItems(caller: string): Promise<UnreadItem[] | 'NOT_FOUND'> {
       const view = await this.view(caller);
@@ -252,15 +347,16 @@ export function createWishService(records: SpaceRecords) {
       const gifts = [...view.preparing, ...view.wall];
       const item = (type: string, r: { id: string; unread: Unseen['unread']; mark: number }) =>
         r.unread === null ? [] : [{ type, id: r.id, mark: r.mark, unread: r.unread }];
+      const wishes = [...view.mine, ...view.theirs];
+      const deleted = (type: string, n: { id: string; unread: unknown; mark: number }) =>
+        n.unread === null ? [] : [{ type, id: n.id, mark: n.mark, unread: 'deleted' as const }];
       return [
-        ...[...view.mine, ...view.theirs].flatMap((w) => item('wish', w)),
+        ...wishes.flatMap((w) => item('wish', w)),
         ...gifts.flatMap((g) => item('gift', g)),
         ...gifts.flatMap((g) => (g.card ? item('gift_card', g.card) : [])),
-        ...view.notes.flatMap((n) =>
-          n.unread === null
-            ? []
-            : [{ type: n.type, id: n.id, mark: n.mark, unread: 'deleted' as const }],
-        ),
+        ...[...wishes, ...gifts].flatMap((r) => (r.thread ? item('wish_thread', r.thread) : [])),
+        ...view.notes.flatMap((n) => deleted(n.type, n)),
+        ...view.threadNotes.flatMap((n) => deleted('wish_thread', n)),
       ];
     },
 
@@ -268,6 +364,75 @@ export function createWishService(records: SpaceRecords) {
     async unread(caller: string): Promise<number | 'NOT_FOUND'> {
       const items = await this.unreadItems(caller);
       return items === 'NOT_FOUND' ? items : items.length;
+    },
+
+    /**
+     * The thread under a wish still on either list (wish-threads D1): made the first time
+     * either of the two opens it, under the wish's lock, so two at once get one and a wish
+     * deleted or received meanwhile gets none. Making it is no change of anyone's, so it
+     * leaves no history and no unread; nothing lists it until someone writes in it.
+     */
+    openThread(caller: string, wishId: string): Promise<Thread | Refusal> {
+      return records.write(caller, null, async (ctx) => {
+        const w = writes(ctx);
+        const wish = await w.lockWish(ctx.spaceId, wishId);
+        if (!wish || wish.receivedAt) throw new Refused('NOT_FOUND');
+        const found = await w.threadOfWish(wish.id);
+        const thread =
+          found ??
+          (await w.insertThread({
+            id: randomUUID(),
+            generationId: randomUUID(),
+            baseline: EMPTY_BASELINE,
+            spaceId: ctx.spaceId,
+            authorId: caller,
+            createdPeriodId: ctx.periodId,
+            wishId: wish.id,
+          }));
+        const unseen = await ctx.unseen([threadRef(thread.id)]);
+        return { id: thread.id, ...(unseen.get(keyOf(threadRef(thread.id))) ?? NOTHING_NEW) };
+      });
+    },
+
+    /**
+     * A thread as it opens (D3, D4): on a listed wish to write, on the wall read-only; gone
+     * for both once deleted with its wish or gift.
+     */
+    async openThreadView(caller: string, threadId: string): Promise<ThreadView | 'NOT_FOUND'> {
+      return records.read(caller, async (ctx) => {
+        const row = await new WishQueries(ctx.tx).thread(ctx.spaceId, threadId);
+        if (!row) return 'NOT_FOUND';
+        const queries = new DiaryQueries(ctx.tx);
+        const doc = await queries.state(row.id, row.generationId, row.version);
+        const unseen = await ctx.unseen([threadRef(row.id)]);
+        return {
+          thread: threadBody(row, unseen),
+          readOnly: ctx.readOnly,
+          closed: row.received,
+          periodId: ctx.periodId,
+          generationId: row.generationId,
+          seq: await queries.seq(row.id, row.generationId),
+          state: Y.encodeStateAsUpdate(doc),
+          bindings: await queries.bindings(row.id),
+        };
+      });
+    },
+
+    /** As a shared page's catch-up (shared-pages D7), for the two people of the thread's space. */
+    async threadCatchUp(viewer: string, threadId: string, generationId: string, knownSeq: number) {
+      return records.read(viewer, async (ctx) => {
+        const row = await new WishQueries(ctx.tx).thread(ctx.spaceId, threadId);
+        if (!row) return 'NOT_FOUND' as const;
+        if (row.generationId !== generationId) return 'STALE_CONTEXT' as const;
+        const queries = new DiaryQueries(ctx.tx);
+        const seq = await queries.seq(threadId, generationId);
+        if (knownSeq > seq) return 'STALE_CONTEXT' as const;
+        return {
+          seq,
+          commits: await queries.deltasAfter(threadId, generationId, knownSeq),
+          bindings: await queries.bindings(threadId),
+        };
+      });
     },
 
     createWish(caller: string, body: BodyOf<'createWish'>): Promise<Wish | Refusal> {
@@ -332,6 +497,7 @@ export function createWishService(records: SpaceRecords) {
           const now = new Date();
           await w.updateWish(wish.id, { deletedAt: now, deletedBy: caller });
           await ctx.changed(wishRef(wish.id), 'delete', null, request);
+          await deleteThreadOf(ctx, wish.id);
           return true as const;
         },
         async () => true as const,
@@ -367,6 +533,8 @@ export function createWishService(records: SpaceRecords) {
           await w.updateWish(wish.id, { receivedAt: now, receivedBy: caller });
           await ctx.acted(wishRef(wish.id), 'receive', null, request);
           const preparing = await w.preparingFor(wish.id);
+          // Last in the lock order: the thread's text stops here (wish-threads D3, D8).
+          await w.lockThreadOf(wish.id);
           if (preparing) {
             await reveal(ctx, preparing, now);
             await ctx.acted(
@@ -490,6 +658,9 @@ export function createWishService(records: SpaceRecords) {
             );
           await w.updateGift(gift.id, { deletedAt: new Date(), deletedBy: caller });
           await ctx.changed(giftRef(gift.id), 'delete', gift.privateTo, request);
+          // Only a gift on the wall carries its wish's thread (D4, D6): cancelling a gift in
+          // preparation leaves the thread of the listed wish untouched.
+          if (gift.status === 'revealed' && gift.wishId) await deleteThreadOf(ctx, gift.wishId);
           return true as const;
         },
         async () => true as const,
@@ -520,8 +691,10 @@ export function createWishService(records: SpaceRecords) {
           const gift = await w.lockGift(caller, ctx.spaceId, giftId);
           if (!gift || gift.giverId !== caller) throw new Refused('NOT_FOUND');
           if (gift.status === 'revealed') return answer(ctx);
-          if (wish && gift.wishId === wish.id && !wish.receivedAt)
+          if (wish && gift.wishId === wish.id && !wish.receivedAt) {
             await w.updateWish(wish.id, { receivedAt: now, receivedBy: caller });
+            await w.lockThreadOf(wish.id);
+          }
           await reveal(ctx, gift, now);
           await ctx.acted(giftRef(gift.id), 'reveal', null, request);
           return answer(ctx);

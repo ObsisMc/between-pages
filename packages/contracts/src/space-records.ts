@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 /** Every record type of every space feature; a feature adds its own here (wishes-and-gifts). */
 export const SpaceRecordType = z
-  .enum(['wish', 'gift', 'gift_card', 'anniversary', 'shared_page'])
+  .enum(['wish', 'gift', 'gift_card', 'anniversary', 'shared_page', 'wish_thread'])
   .meta({ id: 'SpaceRecordType' });
 export type SpaceRecordType = z.infer<typeof SpaceRecordType>;
 

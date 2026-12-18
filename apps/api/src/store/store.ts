@@ -38,6 +38,8 @@ import {
   spaceReads,
   spaces,
   users,
+  wishThreads,
+  wishes,
 } from '../db/schema.ts';
 
 /** Kernel ADR D9: a commit waits at most this long for the diary lock, then fails as INTERNAL. */
@@ -387,14 +389,18 @@ export class DiaryQueries {
     return rows.map((row) => row.operationId);
   }
 
-  /** The two people of a shared page's space, deleted or not; null for any other document. */
-  async pageParticipants(documentId: string): Promise<[string, string] | null> {
-    const [row] = await this.tx
-      .select({ low: spaces.userLow, high: spaces.userHigh })
-      .from(sharedPages)
-      .innerJoin(spaces, eq(spaces.id, sharedPages.spaceId))
-      .where(eq(sharedPages.id, documentId));
-    return row ? [row.low, row.high] : null;
+  /**
+   * The two people of the space a shared page or a wish's thread belongs to, deleted or
+   * not; null for a diary.
+   */
+  async spaceDocumentParticipants(documentId: string): Promise<[string, string] | null> {
+    const space = await spaceOfDocument(this.tx, documentId);
+    return space && [space.low, space.high];
+  }
+
+  /** Which space feature a document belongs to; null for a diary or none (wish-threads D8). */
+  async spaceDocumentKind(documentId: string): Promise<SpaceDocumentKind | null> {
+    return (await spaceOfDocument(this.tx, documentId))?.kind ?? null;
   }
 
   /** The diaries of `ids` that exist, by ID. */
@@ -605,22 +611,91 @@ export class DiaryQueries {
   }
 }
 
-/** A shared page as its commit sees it, read under the locks (shared-pages D7). */
-export type LockedPage = {
+/**
+ * A new document of a space feature with its one generation, from an empty baseline
+ * (shared-pages D6, D7; wish-threads D8). The feature's own row points at it.
+ */
+export async function insertSpaceDocument(
+  tx: Tx,
+  row: { id: string; generationId: string; baseline: Uint8Array },
+): Promise<void> {
+  await tx.insert(documents).values({ id: row.id, generationId: row.generationId });
+  await tx.insert(diaryGenerations).values({
+    id: row.generationId,
+    diaryId: row.id,
+    sourceVersion: 0,
+    baseline: row.baseline,
+    baselineSha256: digest(row.baseline),
+  });
+}
+
+/**
+ * Takes a space feature's document lock inside a flow that already holds the open period
+ * and its records, the last lock of the one order (shared-pages D7, wish-threads D8): a
+ * commit of that document then lands before the flow or sees what it did.
+ */
+export async function lockSpaceDocument(tx: Tx, id: string): Promise<void> {
+  await tx.select({ id: documents.id }).from(documents).where(eq(documents.id, id)).for('update');
+}
+
+/** The space features whose text is a document of the commit chain (wish-threads D8). */
+export type SpaceDocumentKind = 'shared_page' | 'wish_thread';
+
+const featureOf = { shared_page: sharedPages, wish_thread: wishThreads } as const;
+
+/** The space of a shared page or a wish's thread, from whichever table holds the document. */
+async function spaceOfDocument(tx: Tx, documentId: string) {
+  for (const kind of ['shared_page', 'wish_thread'] as const) {
+    const table = featureOf[kind];
+    const [row] = await tx
+      .select({ id: table.spaceId, low: spaces.userLow, high: spaces.userHigh })
+      .from(table)
+      .innerJoin(spaces, eq(spaces.id, table.spaceId))
+      .where(eq(table.id, documentId));
+    if (row) return { kind, ...row };
+  }
+  return null;
+}
+
+/** Whether a page or thread is deleted, and whether a thread's wish is received. */
+async function spaceDocumentState(tx: Tx, kind: SpaceDocumentKind, documentId: string) {
+  if (kind === 'shared_page') {
+    const [row] = await tx
+      .select({ deletedAt: sharedPages.deletedAt })
+      .from(sharedPages)
+      .where(eq(sharedPages.id, documentId));
+    return { deleted: row!.deletedAt !== null, closed: false };
+  }
+  const [row] = await tx
+    .select({ deletedAt: wishThreads.deletedAt, receivedAt: wishes.receivedAt })
+    .from(wishThreads)
+    .innerJoin(wishes, eq(wishes.id, wishThreads.wishId))
+    .where(eq(wishThreads.id, documentId));
+  return { deleted: row!.deletedAt !== null, closed: row!.receivedAt !== null };
+}
+
+/**
+ * A shared page or a wish's thread as its commit sees it, read under the locks
+ * (shared-pages D7, wish-threads D8).
+ */
+export type LockedSpaceDocument = {
+  kind: SpaceDocumentKind;
   spaceId: string;
   participants: [string, string];
   /** The space has an open period, held FOR SHARE until commit. */
   open: boolean;
   deleted: boolean;
+  /** A thread whose wish is received: read-only on the gift wall for good (wish-threads D3). */
+  closed: boolean;
 };
 
-/** The locked document; `ownerId` is null and `page` set for a shared page. */
+/** The locked document; `ownerId` is null and `page` set for a shared page or a thread. */
 export type DocumentRow = {
   id: string;
   ownerId: string | null;
   generationId: string;
   version: number;
-  page: LockedPage | null;
+  page: LockedSpaceDocument | null;
 };
 
 /** Reads and writes while holding the document lock; the only way to change a document's commits. */
@@ -708,18 +783,27 @@ export class LockedDocument extends DiaryQueries {
   }
 
   /**
-   * After a commit of a shared page: raises the page's update time and, when the partner
-   * has seen the writer's last "wrote" or there is none, appends a new one, so a page's
-   * history grows by one row per round of unread however much is written (shared-pages D5).
+   * After a commit of a shared page or a wish's thread: raises its update time, queues its
+   * Google copy and, when the partner has seen the writer's last "wrote" or there is none,
+   * appends a new one, so the history grows by one row per round of unread however much is
+   * written (shared-pages D5, wish-threads D5).
    */
-  async notePageWritten(page: LockedPage, writer: string, batchId: string, digest: Uint8Array) {
+  async noteSpaceWritten(
+    page: LockedSpaceDocument,
+    writer: string,
+    batchId: string,
+    digest: Uint8Array,
+  ) {
     const { id } = this.document;
-    await this.tx.update(sharedPages).set({ updatedAt: new Date() }).where(eq(sharedPages.id, id));
-    // The page's Doc is written once this commit is in a history point
-    // (google-copy-beyond-diaries D5); a page still never registers a diary backup task.
+    const recordType = page.kind;
+    const table = featureOf[recordType];
+    await this.tx.update(table).set({ updatedAt: new Date() }).where(eq(table.id, id));
+    // A page's Doc is written once this commit is in a history point, a thread's with the
+    // Wishes summary (google-copy-beyond-diaries D5, wish-threads D7); neither ever registers
+    // a diary backup task.
     await registerSpaceCopy(this.tx, {
       spaceId: page.spaceId,
-      recordType: 'shared_page',
+      recordType,
       recordId: id,
       privateTo: null,
     });
@@ -729,7 +813,7 @@ export class LockedDocument extends DiaryQueries {
       .from(spaceActions)
       .where(
         and(
-          eq(spaceActions.recordType, 'shared_page'),
+          eq(spaceActions.recordType, recordType),
           eq(spaceActions.recordId, id),
           eq(spaceActions.actorId, writer),
           eq(spaceActions.kind, 'wrote'),
@@ -744,7 +828,7 @@ export class LockedDocument extends DiaryQueries {
         .where(
           and(
             eq(spaceReads.userId, partner),
-            eq(spaceReads.recordType, 'shared_page'),
+            eq(spaceReads.recordType, recordType),
             eq(spaceReads.recordId, id),
           ),
         );
@@ -752,7 +836,7 @@ export class LockedDocument extends DiaryQueries {
     }
     await this.tx.insert(spaceActions).values({
       spaceId: page.spaceId,
-      recordType: 'shared_page',
+      recordType,
       recordId: id,
       kind: 'wrote',
       actorId: writer,
@@ -787,8 +871,9 @@ export function createStore(db: Db) {
     /**
      * Runs `work` holding the document's row `FOR UPDATE`. For a diary it is the only lock a
      * commit takes (kernel D9): it never waits on users, spaces or periods, so it cannot
-     * deadlock with flows that lock those first. For a shared page the open period comes
-     * first, FOR SHARE: the one lock order of shared-pages D7, also unbinding's, because a
+     * deadlock with flows that lock those first. For a shared page or a wish's thread the
+     * open period comes first, FOR SHARE: the one lock order of shared-pages D7 and
+     * wish-threads D8, also unbinding's, because a
      * waiting unbind queues a later FOR SHARE behind it and the reverse order could deadlock.
      * Waiting longer than COMMIT_LOCK_TIMEOUT throws. `null` when the document does not
      * exist. A throw rolls everything back.
@@ -799,11 +884,7 @@ export function createStore(db: Db) {
     ): Promise<T | null> {
       return db.transaction(async (tx) => {
         await tx.execute(sql.raw(`set local lock_timeout = '${COMMIT_LOCK_TIMEOUT}'`));
-        const [space] = await tx
-          .select({ id: sharedPages.spaceId, low: spaces.userLow, high: spaces.userHigh })
-          .from(sharedPages)
-          .innerJoin(spaces, eq(spaces.id, sharedPages.spaceId))
-          .where(eq(sharedPages.id, documentId));
+        const space = await spaceOfDocument(tx, documentId);
         const [period] = space
           ? await tx
               .select({ id: bindingPeriods.id })
@@ -823,21 +904,19 @@ export function createStore(db: Db) {
           .where(eq(documents.id, documentId))
           .for('update', { of: documents });
         if (!document) return null;
-        // Its own statement, so it sees a deletion this lock waited for.
-        const [state] = space
-          ? await tx
-              .select({ deletedAt: sharedPages.deletedAt })
-              .from(sharedPages)
-              .where(eq(sharedPages.id, documentId))
-          : [];
-        const page: LockedPage | null = space
-          ? {
-              spaceId: space.id,
-              participants: [space.low, space.high],
-              open: period !== undefined,
-              deleted: state!.deletedAt !== null,
-            }
-          : null;
+        // Their own statements, so they see a deletion or a receipt this lock waited for:
+        // those take the document lock after the wish's (wish-threads D8).
+        const state = space && (await spaceDocumentState(tx, space.kind, documentId));
+        const page: LockedSpaceDocument | null =
+          space && state
+            ? {
+                kind: space.kind,
+                spaceId: space.id,
+                participants: [space.low, space.high],
+                open: period !== undefined,
+                ...state,
+              }
+            : null;
         return work(new LockedDocument(tx, { ...document, page }));
       });
     },
