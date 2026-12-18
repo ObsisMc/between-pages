@@ -193,11 +193,11 @@ describe.runIf(testDatabaseUrl)('wish threads', () => {
       return routes.openWishThread.response.parse(res.json()).thread.id;
     });
     expect(ids[0]).toBe(ids[1]);
-    const [{ n }] = await query<{ n: number }>(
+    const [threads] = await query<{ n: number }>(
       'select count(*)::int n from wish_threads where wish_id = $1',
       [wish.id],
     );
-    expect(n).toBe(1);
+    expect(threads!.n).toBe(1);
 
     // Opened, nobody wrote: nobody's list shows it.
     expect(wishIn(await view(a), wish.id)?.thread).toBeNull();
@@ -405,16 +405,16 @@ describe.runIf(testDatabaseUrl)('wish threads', () => {
 
     const pages = routes.sharedPages.response.parse((await get(b, routes.sharedPages.path)).json());
     expect(pages.pages).toEqual([]);
-    const [{ n }] = await query<{ n: number }>(
+    const [backups] = await query<{ n: number }>(
       'select count(*)::int n from backup_outbox where diary_id = $1',
       [thread.id],
     );
-    expect(n).toBe(0);
-    const [{ d }] = await query<{ d: number }>(
-      'select count(*)::int d from diaries where id = $1',
+    expect(backups!.n).toBe(0);
+    const [diaries] = await query<{ n: number }>(
+      'select count(*)::int n from diaries where id = $1',
       [thread.id],
     );
-    expect(d).toBe(0);
+    expect(diaries!.n).toBe(0);
     const queued = await query<{ record_type: string }>(
       'select record_type from space_copy_outbox where record_id = $1',
       [thread.id],
