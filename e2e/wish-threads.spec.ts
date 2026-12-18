@@ -38,7 +38,7 @@ const saved = (page: Page) =>
 const shoot = (page: Page, name: string) =>
   page.screenshot({ path: test.info().outputPath(`${name}.png`), fullPage: true });
 
-test('[adr:wish-threads#1] [adr:wish-threads#4] [adr:wish-threads#6] [adr:wish-threads#8] B asks under a wish, A answers, and the thread follows the gift to the wall', async ({
+test('[adr:wish-threads#1] [adr:wish-threads#4] [adr:wish-threads#6] B asks under a wish, A answers, and the thread follows the gift to the wall', async ({
   browser,
   browserName,
 }) => {
