@@ -4,7 +4,7 @@
 - 日期：2026-11-17
 - 决策者：Ray
 - 范围：备份
-- 关联：依赖 server-backup-and-google-docs；依赖 space-records；依赖 shared-pages；依赖 wishes-and-gifts；依赖 anniversaries；依赖 diary-collaboration-kernel；取代 space-records 的D7 与不变量 8；取代 shared-pages 的D4 与不变量 7 中不进 Google 可读副本的部分；取代 shared-pages 的不变量 5 中已删除页面对 Google 副本也按不存在处理的部分；取代 server-backup-and-google-docs 的D5 与不变量 5 中 Drive 只放日记的部分
+- 关联：依赖 server-backup-and-google-docs；依赖 space-records；依赖 shared-pages；依赖 wishes-and-gifts；依赖 anniversaries；依赖 diary-collaboration-kernel；取代 space-records 的D7 与不变量 8；取代 shared-pages 的D4 与不变量 7 中不进 Google 可读副本的部分；取代 shared-pages 的不变量 5 中已删除页面对 Google 副本也按不存在处理的部分；取代 server-backup-and-google-docs 的D5 与不变量 5 中 Drive 只放日记的部分；D1、D4 中心愿单与礼物墙 Doc 的内容被 wish-threads 取代
 
 Google 可读副本从"每天一份日记 Doc"扩展到用户在应用里写字的所有地方：每个共享页面一份 Doc，心愿单、礼物墙（含卡片）、纪念日各一份汇总 Doc，都放在各自 Drive 的 `Between Pages/Together/` 下，日记的 `Between Pages/年/月` 不变。边界和日记副本相同：Drive 里是本人此刻在应用里能看到的内容，包括对方写的字，按作者着色或标明是谁写的。准备中的礼物和卡片在揭晓前只进送的人自己的 Drive，收的人的 Drive 与备份状态里看不出任何迹象。共享页面每形成一个历史版本写一次；汇总 Doc 在这一功能最后一次改动 2 分钟后整份重写。应用里删除的页面，Doc 保留并改名为"已在应用中删除"；删除的心愿、礼物、纪念日从汇总里消失，Google Docs 的版本历史里还找得到。备份页按类显示进度并说明这些内容会进两人各自的 Drive、应用里删除收不回，共享页面像日记一样显示"已备份到 Google"。一个 Google 账号同一时间只能被一个用户连接，两人的副本不会落进同一个 Drive。写入链路、令牌、外部修改另存与被删重建、失败提示全部沿用 server-backup-and-google-docs。
 
