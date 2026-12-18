@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
-import { createDiaryDoc } from '@between-pages/collab';
+import { authorRuns, createDiaryDoc } from '@between-pages/collab';
 import type { BodyOf, ResponseOf } from '@between-pages/contracts';
 import { isoDateIn } from '@between-pages/time';
 import {
@@ -416,6 +416,35 @@ export function createWishService(records: SpaceRecords) {
           bindings: await queries.bindings(row.id),
         };
       });
+    },
+
+    /**
+     * The text of each live thread, its authors' runs joined, for the Wishes and Gifts Docs
+     * (wish-threads D7); a thread deleted meanwhile is left out. Read at its newest commit, as
+     * a summary is written from the state now (google-copy-beyond-diaries D5).
+     */
+    async threadRuns(
+      caller: string,
+      threadIds: readonly string[],
+    ): Promise<Map<string, { author: string; text: string }[]>> {
+      const found = await records.read(caller, async (ctx) => {
+        const runsOf = new Map<string, { author: string; text: string }[]>();
+        const queries = new DiaryQueries(ctx.tx);
+        for (const id of threadIds) {
+          const row = await new WishQueries(ctx.tx).thread(ctx.spaceId, id);
+          if (!row) continue;
+          const doc = await queries.state(row.id, row.generationId, row.version);
+          const runs: { author: string; text: string }[] = [];
+          for (const run of authorRuns(doc, await queries.bindings(row.id))) {
+            const last = runs.at(-1);
+            if (last?.author === run.author) last.text += run.text;
+            else runs.push({ author: run.author, text: run.text });
+          }
+          runsOf.set(id, runs);
+        }
+        return runsOf;
+      });
+      return found === 'NOT_FOUND' ? new Map() : found;
     },
 
     /** As a shared page's catch-up (shared-pages D7), for the two people of the thread's space. */
