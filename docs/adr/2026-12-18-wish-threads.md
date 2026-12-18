@@ -1,6 +1,6 @@
 # 心愿下面可以留言，两人用日记的协同内核一起写、各改各的字，收到后留言随礼物进礼物墙只读
 
-- 状态：提议
+- 状态：已实现
 - 日期：2026-12-18
 - 决策者：Ray
 - 范围：领域
@@ -258,32 +258,11 @@ wish_threads(id → documents.id, …)     留言：共用记录列、wish_id（
 - 还没更新的旧 PWA 会把对方的新留言算进"心愿与礼物"的圆点，却没有地方展开它，圆点要等 PWA 更新到新版本后展开留言才会消失。PWA 下次打开就会更新，接受这个短暂的不一致。
 - `diary_*` 子表和 `diaryId` 的名字已经不准（shared-pages D6），现在又多一种文档。继续沿用，不改名。
 
-## 落地顺序
+## 验证
 
-**自主实现约定**：迁移 `0016_wish_threads` 预先批准；不加新依赖；接口只加不改。按下面 3 个叠放的 PR 实现，每个 PR 由 Ray 在开发环境验收后按序合并，未经确认不合并。实现中发现需要违反某条不变量或改变决定时停下来问。
-
-1. **服务端**：迁移、`wish_threads` 存储、建立与打开留言的接口、`GET /api/wishes` 的新字段、文档锁与回执认得留言、同步订阅按子表分派、`THREAD_CLOSED`、`wrote` 与未读（含邮件提醒）、删除时连带删除与删除记录、D8 的锁顺序；`npm run openapi`。完成后：接口与同步可以写留言，网页还没有入口。
-2. **网页**：心愿卡片上的留言区（展开即读过、"新留言"标记、"下一处未读"）、礼物墙"当时的留言"、删除确认框的提示、留言的删除记录、待发内容转草稿、本机日志里留言与页面分开。完成后：两人可以在心愿下面问答。
-3. **Google 副本**：Wishes 与 Gifts Doc 的图例与留言、`wish_thread` 映射到 Wishes 待写；ADR 转为已实现，更新 roadmap 与 README 状态行。
-
-## 验收标准
-
-- 在开发环境用两个账号：A 在 B 的心愿下问一句，B 那边这条心愿标"新留言"、入口亮圆点；B 展开后圆点消失，在下面回答，两种颜色区分；B 删不掉 A 的字。B 点"收到了"后，心愿离开心愿单，礼物墙上这份礼物有一行折起的"当时的留言"，点开只读。
-- A 为这条心愿准备礼物、展开留言区但不写、取消准备前后，B 看到的心愿页完全相同。
-- 两人连接 Google 时，几分钟后两人 Drive 的 Wishes Doc 里都有这段留言，颜色正确；收到后它出现在 Gifts Doc 那份礼物下。
-
-10 条不变量都有标题带 `[adr:wish-threads#N]` 的测试：
-
-1. 对方的字删不掉、改不了（内核单元测试已覆盖规则；真实 PG 上留言提交走同一校验）。
-2. 并发建立只成一份；已收到、已删除的心愿建立被拒；只展开不写的留言不在任何人的列表里（真实 PG）。
-3. 收到、揭晓、删除、解绑之后的提交被拒（真实 PG）。
-4. 收到后礼物墙返回留言且提交被拒为 `THREAD_CLOSED`；删除后读取、订阅与提交都是 `NOT_FOUND`，回执仍可查（真实 PG）。
-5. 送的人准备、展开留言、取消准备前后，许愿的人的心愿响应与未读相同（真实 PG）。
-6. `wrote` 每轮至多一条；展开清除、心愿可见不清除（真实 PG 与 jsdom）。
-7. 删除心愿或礼物墙上的礼物时写过字的对方得到留言的删除记录，没写过的没有；取消准备不删留言（真实 PG）。
-8. 收到、删除、解绑时待发内容转为草稿（jsdom；Chromium、WebKit 的 A/B 双账号浏览器测试）。
-9. 两人的 Wishes 与 Gifts Doc 含留言且按作者着色，没人写过的不出现；留言不在日记与页面列表中，不写 `backup_outbox`（真实 PG 与 worker 测试）。
-10. 锁顺序：并发的"收到了"、删除与提交不死锁（真实 PG）。
+- 实现（2026-12-18，3 个叠放的 PR，未合并，等 ADR 采纳与 Ray 在开发环境验收）：#169 服务端（迁移 `0016_wish_threads`、`POST /api/wishes/:wishId/thread`、`GET /api/wish-threads/:threadId`、`GET /api/wishes` 的 `thread` 与 `threadNotes`、`THREAD_CLOSED`、同步订阅按子表分派、`wrote` 与邮件提醒、D8 的锁顺序；`store.ts` 把共享页面的文档辅助函数推广为 `insertSpaceDocument`、`lockSpaceDocument`、`noteSpaceWritten`）；#171 网页（`wishes/WishThread.tsx` 的"留言"与"当时的留言"、"新留言"与"下一处"、删除确认的提示与 `threadNotes`、`THREAD_CLOSED` 转草稿、本机日志里页面记 `true`、留言记 `'thread'`，`useLeftDrafts` 移到 `diary` 并按种类找被删文档留下的输入；心愿答复改为每 30 秒刷新）；PR 3 Google 副本（`wishes.threadRuns` 按作者合并成段，`render-together` 在 Wishes 与 Gifts 里有留言时加图例、"留言："与"当时的留言："）。
+- 测试：不变量 1–7、10 在真实 PG（`app.wish-threads.db.test.ts`：两人写、删不掉对方的字；并发建立只成一份；持锁的"收到了"之后排队的提交被拒为 `THREAD_CLOSED`，删除与解绑之后的为 `NOT_FOUND` 与 `SPACE_READ_ONLY`；礼物墙返回留言且 `closed`，删除礼物后读取与订阅为 `NOT_FOUND`、回执仍可查；准备、展开、取消前后许愿的人的答复与未读逐字相同；`wrote` 每轮一条、心愿可见不清除留言未读；删除记录只给写过字的人；并发的收到、删除与提交都结束）；1、2、4、6、7 另在 jsdom（`wishes.test.tsx`）；8 在 jsdom（收到后提交被拒转为草稿）与 Chromium、WebKit 的端到端（`e2e/wish-threads.spec.ts`：B 问、A 看到"新留言"并回答、B 实时看到、收到后两人在礼物墙看到只读的留言）；9 在渲染单元测试与真实 PG 的 Together 副本测试（两人的 Wishes Doc 有图例与留言，收到后移到 Gifts；留言提交只登记 Wishes 待写，不进 `backup_outbox`、不在共享页面列表）与 jsdom 的本机日志测试。
+- 待 Ray 手动验收：开发环境两个账号走一遍上面的问答与收到；连接 Google 后两人 Drive 的 Wishes 与 Gifts Doc 里留言的颜色；iPhone PWA 上展开留言与输入。
 
 ## 补充信息
 
