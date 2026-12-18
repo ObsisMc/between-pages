@@ -68,7 +68,12 @@ export const copyOf = (
 const CLOSED_TEXT: Record<PageClosed, string> = {
   SPACE_READ_ONLY: '已解绑，记录只读',
   NOT_FOUND: '这一页已被删除',
+  THREAD_CLOSED: '心愿已经收到，留言只读',
 };
+/** A wish's thread is deleted only with its wish or gift (wish-threads D6). */
+const THREAD_GONE = '这条心愿已被删除，留言也一起删除了';
+const closedText = (closed: PageClosed, page: PageSource | undefined) =>
+  closed === 'NOT_FOUND' && page?.thread ? THREAD_GONE : CLOSED_TEXT[closed];
 
 const noticeClass = 'mt-3 rounded-xl bg-notice px-4 py-3 text-sm text-ink';
 
@@ -310,7 +315,7 @@ export function DiaryBlock({
       {candidates.list}
       {state?.closed && (
         <p className={noticeClass} role="status">
-          {CLOSED_TEXT[state.closed]}
+          {closedText(state.closed, page)}
         </p>
       )}
       {state?.share === 'frozen' && (
@@ -332,7 +337,7 @@ export function DiaryBlock({
       {state?.phase === 'failed' && (
         <p className={noticeClass} role="alert">
           {page && state.failure === 'NOT_FOUND'
-            ? CLOSED_TEXT.NOT_FOUND
+            ? closedText('NOT_FOUND', page)
             : failureText(state.failure)}
         </p>
       )}

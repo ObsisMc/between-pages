@@ -170,10 +170,14 @@ const CARET_EVERY_MS = 100;
 /** The server or a newer tab speaks a newer version than this page (kernel D10). */
 const isOutdated = ({ save, sync }: DiaryState) => save === 'upgrade' || sync === 'upgrade';
 
-/** What a shared page opens from (shared-pages D7). */
+/** What a shared page or a wish's thread opens from (shared-pages D7, wish-threads D8). */
 export type PageSource = {
+  /** A wish's thread: kept apart from shared pages in the journal, which finds deleted pages. */
+  thread?: true;
   load(): Promise<{
     readOnly: boolean;
+    /** A thread whose wish is on the gift wall: written no more (wish-threads D3). */
+    closed?: boolean;
     /** The binding period read with it, null while unbound. */
     periodId: string | null;
     generationId: string;
@@ -183,8 +187,11 @@ export type PageSource = {
   }>;
 };
 
-/** Refusals that end a page's writing here: unbound or deleted (shared-pages 失败与恢复). */
-export type PageClosed = 'SPACE_READ_ONLY' | 'NOT_FOUND';
+/**
+ * Refusals that end a page's writing here: unbound or deleted (shared-pages 失败与恢复), or a
+ * thread whose wish was received (wish-threads 失败与恢复).
+ */
+export type PageClosed = 'SPACE_READ_ONLY' | 'NOT_FOUND' | 'THREAD_CLOSED';
 
 export type DiarySessionOptions = {
   place: HTMLElement;
@@ -424,9 +431,10 @@ export function createDiarySession({
       if (page) {
         const view = await page.load();
         if (view.readOnly) set({ closed: 'SPACE_READ_ONLY' });
+        else if (view.closed) set({ closed: 'THREAD_CLOSED' });
         return {
           diaryId,
-          page: true,
+          ...(page.thread ? { thread: true as const } : { page: true as const }),
           ...(view.periodId ? { periodId: view.periodId } : {}),
           generationId: view.generationId,
           seq: view.seq,
@@ -596,7 +604,8 @@ export function createDiarySession({
 
   /** Unbound or deleted: nothing more goes in, and what waits becomes drafts (shared-pages D4). */
   function closeOn(code: ErrorCode) {
-    if (code !== 'SPACE_READ_ONLY' && code !== 'NOT_FOUND') return false;
+    if (code !== 'SPACE_READ_ONLY' && code !== 'NOT_FOUND' && code !== 'THREAD_CLOSED')
+      return false;
     editor?.setEditable(false);
     set({ closed: code });
     return true;

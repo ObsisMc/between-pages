@@ -1,5 +1,7 @@
+import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { FakeSocket, stubLocks } from '../../test/diary.ts';
 import { renderAt, stubApi } from '../../test/render.tsx';
 import { WishesPage } from './WishesPage.tsx';
 
@@ -96,9 +98,50 @@ beforeEach(() => vi.stubGlobal('IntersectionObserver', SeeEverything));
 const openTab = (tab: HTMLElement) => fireEvent.mouseDown(tab, { button: 0 });
 afterEach(() => {
   cleanup();
+  FakeSocket.reset();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+// A wish's thread (wish-threads ADR): writing itself is a diary session, tested through a
+// real browser in e2e/wishes.spec.ts; here, how the page opens, marks and folds it.
+const THREAD = '0e0e0e0e-0000-4000-8000-000000000001';
+const threadState = (over: object = {}, bindings: object[] = []) => ({
+  thread: { id: THREAD, unread: null, mark: 0 },
+  readOnly: false,
+  closed: false,
+  periodId: '0e0e0e0e-0000-4000-8000-000000000003',
+  generationId: '0e0e0e0e-0000-4000-8000-000000000002',
+  seq: 0,
+  state: 'AAA=',
+  bindings,
+  ...over,
+});
+const spaces = () =>
+  Response.json({
+    spaces: [
+      {
+        id: '0e0e0e0e-0000-4000-8000-000000000009',
+        participants: [
+          { user: ME, authorSlot: 1 },
+          { user: PARTNER, authorSlot: 2 },
+        ],
+      },
+    ],
+  });
+/** The page with a live editor available: a socket, locks and the space's people. */
+function withEditor(api: Record<string, (init: RequestInit) => Response | Promise<Response>>) {
+  vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal('navigator', { locks: stubLocks() });
+  stubApi({
+    'GET /api/spaces': spaces,
+    'POST /api/space/seen': () => Response.json({ recorded: true }),
+    'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+    ...anniversaries(),
+    ...api,
+  });
+}
+const editable = () => document.querySelector('.ProseMirror')?.getAttribute('contenteditable');
 
 describe('WishesPage', () => {
   it('[adr:wishes-and-gifts#8] loads the preview image without a referrer, falling back to the site name', async () => {
@@ -238,12 +281,15 @@ describe('WishesPage', () => {
     renderAt('/wishes', routes);
     const note = '已经备份到对方 Google Drive 的内容不会因此删除。';
     openTab(await screen.findByRole('tab', { name: '我的心愿' }));
+    // Asking whether the partner wrote in a thread comes first (wish-threads D6).
     fireEvent.click(await screen.findByRole('button', { name: '删除' }));
+    await waitFor(() => expect(asked).toHaveLength(1));
     openTab(screen.getByRole('tab', { name: '悄悄准备' }));
     fireEvent.click(await screen.findByRole('button', { name: '取消准备' }));
     openTab(screen.getByRole('tab', { name: /礼物墙/ }));
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
     fireEvent.click(await screen.findByRole('button', { name: '删除' }));
+    await waitFor(() => expect(asked).toHaveLength(3));
     expect(asked).toEqual([
       `删除"灰色围巾"？${note}`,
       '取消准备？TA 不会知道。',
@@ -443,5 +489,136 @@ describe('WishesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '跳到第一处' }));
     expect(wall.getAttribute('aria-selected')).toBe('true');
     expect(scrolled).toHaveBeenCalled();
+  });
+
+  it('[adr:wish-threads#1] [adr:wish-threads#2] makes the thread the first time it is opened, then writes in it', async () => {
+    const made = vi.fn(() => Response.json({ thread: { id: THREAD, unread: null, mark: 0 } }));
+    withEditor({
+      'GET /api/wishes': () => Response.json(view({ theirs: [wish()] })),
+      [`POST /api/wishes/${wish().id}/thread`]: made,
+      [`GET /api/wish-threads/${THREAD}`]: () => Response.json(threadState()),
+    });
+    renderAt('/wishes', routes);
+    const trigger = await screen.findByRole('button', { name: '留言' });
+    expect(made).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
+    await waitFor(() => expect(made).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(editable()).toBe('true'));
+    await waitFor(() =>
+      expect(FakeSocket.all.at(-1)!.sent).toContainEqual(
+        expect.objectContaining({ type: 'subscribe', diaryId: THREAD }),
+      ),
+    );
+  });
+
+  it('[adr:wish-threads#6] marks a thread with new words, jumps to it, and reads it only once opened', async () => {
+    const seen = vi.fn<(init: RequestInit) => Response>(() => Response.json({ recorded: true }));
+    Element.prototype.scrollIntoView = vi.fn();
+    withEditor({
+      'GET /api/wishes': () =>
+        Response.json(
+          view({
+            mine: [wish({ authorId: ME.id, thread: { id: THREAD, unread: 'acted', mark: 2 } })],
+          }),
+        ),
+      [`GET /api/wish-threads/${THREAD}`]: () => Response.json(threadState()),
+      'POST /api/space/seen': seen,
+    });
+    renderAt('/wishes', routes);
+    const mine = await screen.findByRole('tab', { name: /我的心愿/ });
+    expect(within(mine).getByRole('img', { name: '有新内容' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: '跳到第一处' }));
+    expect(mine.getAttribute('aria-selected')).toBe('true');
+    const trigger = screen.getByRole('button', { name: /留言/ });
+    expect(trigger.textContent).toContain('新留言');
+    // On screen, the wish is seen; its thread is not, until it is opened.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1_200)));
+    expect(seen).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger);
+    await waitFor(() => expect(seen).toHaveBeenCalled());
+    expect(JSON.parse(seen.mock.calls[0]![0]!.body as string)).toEqual({
+      records: [{ type: 'wish_thread', id: THREAD, mark: 2 }],
+    });
+  });
+
+  it('[adr:wish-threads#4] folds the thread of a received wish under its wall gift, read-only', async () => {
+    withEditor({
+      'GET /api/wishes': () =>
+        Response.json(
+          view({
+            wall: [gift({ wishId: wish().id, thread: { id: THREAD, unread: null, mark: 0 } })],
+          }),
+        ),
+      [`GET /api/wish-threads/${THREAD}`]: () => Response.json(threadState({ closed: true })),
+    });
+    renderAt('/wishes', routes);
+    openTab(await screen.findByRole('tab', { name: /礼物墙/ }));
+    expect(document.querySelector('.ProseMirror')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '当时的留言' }));
+    await screen.findByText('心愿已经收到，留言只读');
+    await waitFor(() => expect(editable()).toBe('false'));
+    expect(screen.queryByRole('button', { name: '留言' })).toBeNull();
+  });
+
+  it('[adr:wish-threads#8] keeps the first words of a thread whose wish was received meanwhile, after the wish leaves the list', async () => {
+    let received = false;
+    withEditor({
+      // Received: the wish leaves the list, and an unwritten thread shows on no gift.
+      'GET /api/wishes': () =>
+        Response.json(
+          received ? view({ wall: [gift({ wishId: wish().id })] }) : view({ theirs: [wish()] }),
+        ),
+      [`POST /api/wishes/${wish().id}/thread`]: () =>
+        Response.json({ thread: { id: THREAD, unread: null, mark: 0 } }),
+      [`GET /api/wish-threads/${THREAD}`]: () => Response.json(threadState({ closed: received })),
+    });
+    renderAt('/wishes', routes);
+    fireEvent.click(await screen.findByRole('button', { name: '留言' }));
+    await waitFor(() => expect(editable()).toBe('true'));
+    await waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(0));
+    FakeSocket.answer = () => {
+      received = true;
+      return 'THREAD_CLOSED';
+    };
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', {
+      value: { getData: (type: string) => (type === 'text/plain' ? '还想问一句' : '') },
+    });
+    document.querySelector('.ProseMirror')!.dispatchEvent(paste);
+
+    const left = await screen.findByRole('region', { name: '没发出去的留言' });
+    await waitFor(() => expect(left.textContent).toContain('还想问一句'));
+    expect(screen.queryByRole('button', { name: '留言' })).toBeNull();
+  });
+
+  it('[adr:wish-threads#7] says which threads the partner deleted, and warns before deleting one they wrote in', async () => {
+    const confirm = vi.fn<(message: string) => boolean>(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withEditor({
+      'GET /api/wishes': () =>
+        Response.json(
+          view({
+            mine: [wish({ authorId: ME.id, thread: { id: THREAD, unread: null, mark: 0 } })],
+            threadNotes: [
+              {
+                id: '0e0e0e0e-0000-4000-8000-000000000005',
+                name: '旧围巾',
+                deleted: { by: PARTNER.id, at: AT },
+                unread: 'acted',
+                mark: 4,
+              },
+            ],
+          }),
+        ),
+      [`GET /api/wish-threads/${THREAD}`]: () =>
+        Response.json(threadState({}, [{ clientId: 7, userId: PARTNER.id }])),
+    });
+    renderAt('/wishes', routes);
+    await screen.findByText(/bo 删了"旧围巾"（你留过言）/);
+    openTab(screen.getByRole('tab', { name: /我的心愿/ }));
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(confirm.mock.calls[0]![0]).toContain('TA 在这里留的言也会一起消失');
   });
 });

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { callApi } from '../api/client.ts';
-import { DraftList } from '../diary/index.ts';
+import { DraftList, useLeftDrafts } from '../diary/index.ts';
 import { Page, PageHeader } from '../shell/index.ts';
 import {
   ReadOnlyNotice,
@@ -16,7 +16,6 @@ import {
   type SeenTarget,
 } from '../space-common/index.ts';
 import { Button } from '../ui/index.ts';
-import { useLeftDrafts } from './left-drafts.ts';
 import { pageTitle, sharedPagesKey, useSharedPages, type SharedPagesView } from './queries.ts';
 
 // The list of shared pages (shared-pages D1): flat, the last updated first, with a dot on
@@ -90,6 +89,7 @@ export function SharedPagesPage() {
   const left = useLeftDrafts(
     view?.me.id,
     view?.pages.map((p) => p.id),
+    'page',
   );
   if (pages.isError)
     return (

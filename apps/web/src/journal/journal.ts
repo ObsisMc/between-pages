@@ -26,6 +26,11 @@ export type Baseline = {
   /** A shared page's document, which can be deleted under its writer (shared-pages D7). */
   page?: true;
   /**
+   * A wish's thread, which can be closed or deleted under its writer (wish-threads D8). Not
+   * `page`: an app from before threads takes every `page` it does not list for deleted.
+   */
+  thread?: true;
+  /**
    * A shared page's binding period, absent while unbound. Part of the context: input
    * written in one period is never sent in another, it becomes drafts (shared-pages D4).
    */
@@ -144,8 +149,8 @@ export type Journal<Intent = unknown> = {
    */
   reject(diaryId: string, batchId: string, reason: DraftReason): Promise<Draft<Intent>[]>;
   drafts(diaryId: string): Promise<Draft<Intent>[]>;
-  /** The shared pages this device holds a copy of, for input left on a deleted one. */
-  pages(): Promise<string[]>;
+  /** The shared pages or threads this device holds a copy of, for input left on a deleted one. */
+  pages(kind: 'page' | 'thread'): Promise<string[]>;
   deleteDraft(draftId: string): Promise<void>;
   close(): void;
 };
@@ -466,10 +471,12 @@ export async function openJournal<Intent = unknown>(userId: string): Promise<Jou
         return drafts.sort((a, b) => a.localSequence - b.localSequence);
       }),
 
-    pages: () =>
+    pages: (kind) =>
       run([BASELINES], 'readonly', async (tx) => {
         const baselines = await request<Baseline[]>(tx.objectStore(BASELINES).getAll());
-        return baselines.filter((b) => b.page).map((b) => b.diaryId);
+        return baselines
+          .filter((b) => (kind === 'thread' ? b.thread : b.page))
+          .map((b) => b.diaryId);
       }),
 
     deleteDraft: (draftId) =>

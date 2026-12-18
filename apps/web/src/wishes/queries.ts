@@ -22,8 +22,10 @@ export const useWishes = () =>
   useQuery({
     queryKey: wishesKey,
     queryFn: () => callApi('wishes'),
+    // Every 30 s, as an open shared page: an open thread reads what arrived by this answer's
+    // marks (wish-threads D5).
     refetchInterval: (query) =>
-      query.state.data && pendingPreview(query.state.data) ? 3_000 : 45_000,
+      query.state.data && pendingPreview(query.state.data) ? 3_000 : 30_000,
   });
 
 /** An anniversary as a gift's occasion (anniversaries D4), named as the caller sees it. */

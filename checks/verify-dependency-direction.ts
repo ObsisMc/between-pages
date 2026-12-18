@@ -269,8 +269,9 @@ const SUBMODULES: { dir: string; units: Record<string, string[]> }[] = [
       // every space feature uses; features import it and never each other.
       'space-common': ['api', 'ui'],
       // markdown-formatting D11: the card and the notes are written in `MarkdownField` and
-      // read as `day-text` reads a diary.
-      wishes: ['api', 'day-text', 'markdown-field', 'space-common', 'shell', 'ui'],
+      // read as `day-text` reads a diary. wish-threads D2: a wish's thread is a diary session,
+      // as a shared page's text.
+      wishes: ['api', 'day-text', 'diary', 'markdown-field', 'space-common', 'shell', 'ui'],
       anniversaries: ['api', 'day-text', 'markdown-field', 'space-common', 'shell', 'ui'],
       // shared-pages D7: a page's text is a diary's session; only its list reads the journal,
       // for input left on a page deleted meanwhile.
