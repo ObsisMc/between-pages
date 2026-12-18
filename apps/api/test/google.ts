@@ -5,7 +5,10 @@ import { DRIVE_FILE_SCOPE, GOOGLE_ENDPOINTS, type GoogleEndpoints } from '../src
 // A local stand-in for Google's token endpoint, Drive and Docs, as far as the readable copy
 // uses them (server-backup-and-google-docs D6–D10). It checks PKCE, refuses another
 // account's files, applies Docs batchUpdate requests to plain text, and refuses a write
-// whose required revision is not current, as Google does.
+// whose required revision is not current, as Google does. Like Google, a revision ID is an
+// opaque string whose format may change while the Doc does not
+// (google-doc-change-by-modified-time; postmortem: google-docs-set-aside-on-revision-id-change);
+// a Drive rename updates the file's modified time.
 
 export type FakeFile = {
   id: string;
@@ -71,11 +74,16 @@ export async function startFakeGoogle() {
     storageFull: false,
     /** Runs just before a batchUpdate's revision check, e.g. to edit the Doc in between. */
     beforeBatch: null as ((file: FakeFile) => void) | null,
+    /** Runs once just after a file's state is read, e.g. to edit it before the next call. */
+    afterFileRead: null as ((file: FakeFile) => void) | null,
     /** A Drive rename gives the Doc a new revision, as Google may. */
     renameBumpsRevision: false,
     /** Runs just after a rename, e.g. to make the next call fail as a crash would. */
     afterRename: null as ((file: FakeFile) => void) | null,
+    /** Prefix of every revision ID; changing it is Google changing the ID format. */
+    revisionFormat: 'rev-',
   };
+  const revisionId = (file: FakeFile) => `${state.revisionFormat}${file.revision}`;
 
   const apiError = (status: number, reason: string) => ({
     error: { code: status, status: reason, errors: [{ reason }] },
@@ -211,12 +219,16 @@ export async function startFakeGoogle() {
       if (!file) return json(404, apiError(404, 'notFound'));
       if (req.method === 'PATCH') {
         Object.assign(file, JSON.parse(await read(req)) as { name: string });
+        file.modifiedTime = new Date().toISOString();
         if (state.renameBumpsRevision) file.revision += 1;
         state.afterRename?.(file);
         state.afterRename = null;
         return json(200, { id: file.id });
       }
-      return json(200, { trashed: file.trashed });
+      const answer = { trashed: file.trashed, modifiedTime: file.modifiedTime };
+      state.afterFileRead?.(file);
+      state.afterFileRead = null;
+      return json(200, answer);
     }
     const doc = url.pathname.match(/^\/docs\/documents\/([^/:]+)(:batchUpdate)?$/);
     if (doc) {
@@ -224,7 +236,7 @@ export async function startFakeGoogle() {
       if (!file) return json(404, apiError(404, 'notFound'));
       if (!doc[2])
         return json(200, {
-          revisionId: `rev-${file.revision}`,
+          revisionId: revisionId(file),
           title: file.name,
           body: {
             content: [
@@ -242,12 +254,12 @@ export async function startFakeGoogle() {
       };
       state.beforeBatch?.(file);
       state.beforeBatch = null;
-      if (body.writeControl.requiredRevisionId !== `rev-${file.revision}`)
+      if (body.writeControl.requiredRevisionId !== revisionId(file))
         return json(400, apiError(400, 'badRequest'));
       applyBatch(file, body.requests);
       file.revision += 1;
       file.modifiedTime = new Date().toISOString();
-      return json(200, { writeControl: { requiredRevisionId: `rev-${file.revision}` } });
+      return json(200, { writeControl: { requiredRevisionId: revisionId(file) } });
     }
     json(404, apiError(404, 'notFound'));
   });
@@ -292,6 +304,10 @@ export async function startFakeGoogle() {
     /** Someone empties the bin: the file is gone. */
     remove(fileId: string) {
       state.files.delete(fileId);
+    },
+    /** Google starts answering with revision IDs of another format; no Doc changes. */
+    changeRevisionFormat() {
+      state.revisionFormat = state.revisionFormat === 'rev-' ? 'AIABs5-' : 'rev-';
     },
     /** Someone edits the Doc in Google: a new revision the app did not write. */
     editInGoogle(fileId: string, text: string) {

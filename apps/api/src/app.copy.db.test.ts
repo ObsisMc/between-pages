@@ -554,6 +554,52 @@ describe.runIf(testDatabaseUrl)('Docs changed or deleted in Google', () => {
     ).toEqual(['Original. Just now.', 'Original. Newer.']);
   });
 
+  it('[adr:google-doc-change-by-modified-time#2] keeps an edit made between reading the Doc and writing it', async () => {
+    const a = await person('Ann');
+    const { diaryId, doc } = await writtenDay(a);
+    // Edited right after the worker read the modified time: the write must require a revision
+    // read before that, or Google would accept it over the edit.
+    google.state.afterFileRead = (file) => google.editInGoogle(file.id, ' Just now.');
+
+    await write(a, diaryId, (t) => t.insert(t.length, ' Newer.'));
+    await settle(diaryId);
+    await drain(a);
+    expect(google.state.files.get(doc.id)).toMatchObject({
+      name: '2026-10-20 周二（在 Google 改过，已停止更新）',
+    });
+    expect(google.state.files.get(doc.id)!.text.endsWith('Original. Just now.')).toBe(true);
+  });
+
+  it('[adr:google-doc-change-by-modified-time#1] [adr:google-doc-change-by-modified-time#2] keeps writing a Doc nobody changed when Google changes its revision IDs', async () => {
+    // postmortem: google-docs-set-aside-on-revision-id-change
+    const a = await person('Ann');
+    const { diaryId, doc } = await writtenDay(a);
+    google.changeRevisionFormat();
+    try {
+      // The daily check, then the next write, both after Google's IDs changed format.
+      await dailyCheck();
+      await write(a, diaryId, (t) => t.insert(t.length, ' Newer.'));
+      await settle(diaryId);
+      await drain(a);
+      expect(
+        google.docs(a.permissionId).map((d) => [d.id, d.name, d.text.split('\n').at(-1)]),
+      ).toEqual([[doc.id, '2026-10-20 周二', 'Original. Newer.']]);
+      expect(await events(a)).not.toContain('doc_replaced');
+
+      // An edit in Google is still kept, whatever the IDs look like.
+      google.editInGoogle(doc.id, ' Edited in Google.');
+      await write(a, diaryId, (t) => t.insert(t.length, ' Latest.'));
+      await settle(diaryId);
+      await drain(a);
+      expect(google.state.files.get(doc.id)).toMatchObject({
+        name: '2026-10-20 周二（在 Google 改过，已停止更新）',
+      });
+      expect(google.state.files.get(doc.id)!.text.endsWith('Newer. Edited in Google.')).toBe(true);
+    } finally {
+      google.changeRevisionFormat();
+    }
+  });
+
   it('[adr:server-backup-and-google-docs#9] makes a deleted Doc again on the next write, once', async () => {
     const a = await person('Ann');
     const { diaryId, doc } = await writtenDay(a);

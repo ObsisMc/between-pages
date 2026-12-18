@@ -94,17 +94,25 @@ export async function createFile(
   return created.id;
 }
 
-/** Whether the file is still usable: null when gone, `trashed` when in the bin. */
+const FileState = z.object({
+  trashed: z.boolean(),
+  modifiedTime: z.iso.datetime({ offset: true }).transform((t) => new Date(t)),
+});
+
+/**
+ * Whether the file is in the bin and when anyone last changed it (a rename included); null
+ * when gone. The time, not a Docs revision, tells whether someone edited a Doc
+ * (google-doc-change-by-modified-time D1).
+ */
 export async function fileState(
   endpoints: GoogleEndpoints,
   token: string,
   fileId: string,
-): Promise<'present' | 'trashed' | null> {
+): Promise<{ trashed: boolean; modifiedTime: Date } | null> {
   try {
-    const { trashed } = z
-      .object({ trashed: z.boolean() })
-      .parse(await call(`${endpoints.drive}/files/${fileId}?fields=trashed`, token));
-    return trashed ? 'trashed' : 'present';
+    return FileState.parse(
+      await call(`${endpoints.drive}/files/${fileId}?fields=trashed,modifiedTime`, token),
+    );
   } catch (error) {
     if (error instanceof GoogleError && error.status === 404) return null;
     throw error;

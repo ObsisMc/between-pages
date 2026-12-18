@@ -51,4 +51,4 @@ Never write "be more careful" or "review more thoroughly" — they cannot fail.
 
 | Date | Title |
 | --- | --- |
-| none yet | |
+| 2026-12-18 | [Google Docs nobody edited were set aside because their revision IDs changed format](./2026-12-18-google-docs-set-aside-on-revision-id-change.md) |

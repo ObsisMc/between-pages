@@ -209,7 +209,7 @@ worker 的转换步骤（与 `backup_outbox` 的转换并列）把每行转成 `
 - 汇总：经 `wishes`、`anniversaries` 服务按本人读取当前列表，渲染 D4 的版式；送的人自己的准备中礼物只出现在他的"准备中"一节。
 - 空间已解绑时在标题下面加上 D7 的说明行。
 
-之后与日记 Doc 相同：校验值未变就只更新覆盖时间；否则开令牌、按需建 Doc（`files.create` 直接放进文件夹，建好先记库）、带 `requiredRevisionId` 整体替换、记下新修订号。页面标题变了另调一次 Drive 改名。改名前先在 `google_item_docs` 记下改名意图（目标名称与改名前的修订号），改名后再读修订号记下并清掉意图；若进程在两者之间崩溃，下次发现修订号不符时，只要 Drive 上的名称等于记下的目标名称、正文与上次写入的一致，就接受新修订号，不当成 Google 里的修改。已在应用中删除的页面先写正文、记下状态"已在应用中删除"，再改名；重试时只重做改名，不再写正文。被改另存、被删重建、每日检查都覆盖 `google_item_docs`；状态为"已在应用中删除"的 Doc 不再写、不重建。
+之后与日记 Doc 相同：校验值未变就只更新覆盖时间；否则开令牌、按需建 Doc（`files.create` 直接放进文件夹，建好先记库）、带 `requiredRevisionId` 整体替换、记下新修订号。页面标题变了另调一次 Drive 改名。改名前先在 `google_item_docs` 记下改名意图（目标名称与改名前的修订号），改名后再读修订号记下并清掉意图；若进程在两者之间崩溃，下次发现 Doc 的修改时间晚于上次记录时（[google-doc-change-by-modified-time](./2026-12-18-google-doc-change-by-modified-time.md) D3），只要 Drive 上的名称等于记下的目标名称、正文与上次写入的一致，就当成应用自己的改名记下，不当成 Google 里的修改。已在应用中删除的页面先写正文、记下状态"已在应用中删除"，再改名；重试时只重做改名，不再写正文。被改另存、被删重建、每日检查都覆盖 `google_item_docs`；状态为"已在应用中删除"的 Doc 不再写、不重建。
 
 **模块**（`apps/api/src`）：渲染放在 `backup`（新文件 `render-together.ts`，纯函数）；`backup` 新增对 `shared-pages`、`wishes`、`anniversaries` 三个服务只读入口的依赖，在 `checks/verify-dependency-direction.ts` 登记（本文预先批准）；三个功能互不依赖的规则不变。`google` 模块不变。
 

@@ -430,7 +430,42 @@ describe.runIf(testDatabaseUrl)('the Together copy', () => {
     expect(google.state.calls.some((c) => c.startsWith('DELETE'))).toBe(false);
   });
 
-  it('[adr:google-copy-beyond-diaries#3] [adr:google-copy-beyond-diaries#5] renames a page Doc with its title, and a rename left unrecorded is not taken for an edit', async () => {
+  it('[adr:google-doc-change-by-modified-time#1] [adr:google-doc-change-by-modified-time#3] keeps writing Together Docs nobody changed, across new revision IDs and its own renames', async () => {
+    // postmortem: google-docs-set-aside-on-revision-id-change
+    const { a, b } = await couple();
+    await createWish(a, '茶');
+    const page = await createPage(a, '周末');
+    await drain([a, b]);
+    const wishes = docNamed(a, 'Wishes')!;
+    const pageDoc = docNamed(a, '周末')!;
+    google.changeRevisionFormat();
+    google.state.renameBumpsRevision = true;
+    try {
+      await createWish(a, '杯子');
+      await ok(
+        send(b, 'PUT', path(routes.renameSharedPage.path, page.id), {
+          requestId: randomUUID(),
+          expectedRevision: page.revision,
+          title: '周末计划',
+        }),
+      );
+      await drain([a]);
+      await checkDrives({ store: createCopyStore(database.db), together: deps.store, drive });
+      await typeInPage(a, page.id, '买菜');
+      await drain([a]);
+      expect(docs(a).filter((d) => d.name.includes('已停止更新'))).toEqual([]);
+      expect(docNamed(a, 'Wishes')!.id).toBe(wishes.id);
+      expect(google.state.files.get(wishes.id)!.text).toContain('杯子');
+      expect(google.state.files.get(pageDoc.id)).toMatchObject({ name: '周末计划' });
+      expect(google.state.files.get(pageDoc.id)!.text).toContain('买菜');
+      expect((await backup(a)).events.map((e) => e.kind)).not.toContain('doc_replaced');
+    } finally {
+      google.changeRevisionFormat();
+      google.state.renameBumpsRevision = false;
+    }
+  });
+
+  it('[adr:google-copy-beyond-diaries#3] [adr:google-copy-beyond-diaries#5] [adr:google-doc-change-by-modified-time#3] renames a page Doc with its title, and a rename left unrecorded is not taken for an edit', async () => {
     // Only A's Drive, so the one rename the hooks below see is A's.
     const a = await person('Ann');
     const b = await person('Bo');

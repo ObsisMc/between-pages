@@ -26,8 +26,8 @@ export async function ensureFolders(
   for (const name of path) {
     key = key ? `${key}/${name}` : name;
     let folderId = rebuilt ? undefined : known.get(key);
-    if (folderId && (await fileState(endpoints, token, folderId)) !== 'present')
-      folderId = undefined;
+    const folder = folderId && (await fileState(endpoints, token, folderId));
+    if (!folder || folder.trashed) folderId = undefined;
     if (!folderId) {
       folderId = await createFile(endpoints, token, { name, type: FOLDER_TYPE, parentId });
       await store.saveFolder(account.userId, account.googleUserId, key, folderId);

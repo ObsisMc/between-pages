@@ -272,7 +272,9 @@ export function createCopyStore(db: Db) {
     ) {
       await db
         .update(googleDayDocs)
-        .set({ ...write, writtenAt: sql`now()` })
+        // The moment Google's answer is recorded, not the transaction's start: Drive's
+        // modified time for this write must come before it (google-doc-change-by-modified-time D1).
+        .set({ ...write, writtenAt: sql`clock_timestamp()` })
         .where(eq(googleDayDocs.docId, docId));
     },
 

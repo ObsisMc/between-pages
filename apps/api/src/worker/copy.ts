@@ -18,8 +18,10 @@ import type { CopyStore, WorkOutcome, WorkRow } from '../store/copy.ts';
 
 // Writing one day's Doc into one person's Drive (server-backup-and-google-docs D6–D8,
 // technical design steps 3–4). The worker opens the refresh token only here, for one day,
-// and keeps it and the access token in memory. A Doc is written only while it is still at
-// the revision this app last wrote (invariant 8). One changed in Google keeps its content
+// and keeps it and the access token in memory. A Doc counts as changed in Google when Drive
+// says it was modified after the app's last write or rename, never by its Docs revision ID,
+// which Google may change at will (google-doc-change-by-modified-time D1); the write itself
+// requires the revision read just before it (D2). One changed in Google keeps its content
 // under a new name and a new Doc carries on; one deleted is made again (invariant 9).
 // Nothing in Drive is ever deleted.
 
@@ -39,6 +41,20 @@ export class DocUnavailable extends Error {
 }
 
 export type CopyDeps = { copy: CopyService; store: CopyStore; drive: DriveConfig };
+
+/**
+ * Whether someone changed a Doc the app wrote after its last write or rename: Drive's
+ * modified time against the time recorded once Google answered (D1). The one place the
+ * write path, the daily check and the rename recovery decide it; the two times go to the
+ * log, so a Doc set aside can be explained without the database.
+ */
+export function changedSince(modifiedTime: Date, doc: { writtenAt: Date }): boolean {
+  if (modifiedTime <= doc.writtenAt) return false;
+  console.warn(
+    `worker: a Doc was modified at ${modifiedTime.toISOString()}, after the app's ${doc.writtenAt.toISOString()}`,
+  );
+  return true;
+}
 
 /** The day's current Doc, created (and recorded before any write) when there is none. */
 async function currentOrNew(
@@ -72,19 +88,23 @@ async function currentOrNew(
   return (await find())!;
 }
 
-/** Replaces the body of `docId` if it is still the revision this app wrote last. */
+/**
+ * Replaces the body of `docId` unless someone changed it since the app's last write (D1).
+ * The revision is read before the modified time, and the write requires that revision, so
+ * an edit before the read shows in the time and one after it makes Google refuse (D2). A
+ * Doc recorded but never written (empty revision) holds nothing of the app's to keep.
+ */
 export async function writeInto(
   deps: Pick<CopyDeps, 'drive'>,
   token: string,
-  current: { docId: string; revisionId: string },
+  current: { docId: string; revisionId: string; writtenAt: Date },
   doc: DocBody,
 ): Promise<string> {
   const endpoints = deps.drive.client.endpoints;
-  if ((await fileState(endpoints, token, current.docId)) !== 'present')
-    throw new DocUnavailable('missing');
   const state = await docRevision(endpoints, token, current.docId);
-  if (!state) throw new DocUnavailable('missing');
-  if (current.revisionId && state.revisionId !== current.revisionId)
+  const file = state && (await fileState(endpoints, token, current.docId));
+  if (!state || !file || file.trashed) throw new DocUnavailable('missing');
+  if (current.revisionId && changedSince(file.modifiedTime, current))
     throw new DocUnavailable('changed');
   try {
     return await replaceBody(endpoints, token, current.docId, state, doc);
