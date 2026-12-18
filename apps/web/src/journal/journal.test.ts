@@ -83,7 +83,7 @@ describe('journal', () => {
     const base = { generationId: GENERATION, seq: 0, state: empty(), bindings: [] };
     await journal.install({ ...base, diaryId: DIARY });
     await journal.install({ ...base, diaryId: PAGE, page: true });
-    await journal.install({ ...base, diaryId: THREAD, page: 'thread' });
+    await journal.install({ ...base, diaryId: THREAD, thread: true });
     expect(await journal.pages('page')).toEqual([PAGE]);
     expect(await journal.pages('thread')).toEqual([THREAD]);
   });

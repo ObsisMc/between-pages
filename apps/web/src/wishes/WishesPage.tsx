@@ -990,10 +990,13 @@ export function WishesPage() {
   const report = useSeenReporter(wishesKey);
   const [tab, setTab] = useState<Tab>('theirs');
   const view = wishes.data;
-  // Input left in a thread deleted while this device was away (wish-threads 失败与恢复).
+  // Input left in a thread deleted or closed under its writer (wish-threads 失败与恢复): only
+  // the threads of listed wishes take input. The wishes themselves are in the list too, so a
+  // wish leaving it looks again, also when its thread was never written.
   const left = useLeftDrafts(
     view?.me.id,
-    view && [...view.mine, ...view.theirs, ...view.wall].flatMap((r) => r.thread?.id ?? []),
+    view &&
+      [...view.mine, ...view.theirs].flatMap((w) => [w.id, ...(w.thread ? [w.thread.id] : [])]),
     'thread',
   );
   if (wishes.isError)
@@ -1075,9 +1078,9 @@ export function WishesPage() {
         {view.readOnly && <ReadOnlyNotice />}
         <UnreadJump ids={unreadIds} show={reveal} />
         {left.drafts.length > 0 && (
-          <section className="mb-6" aria-label="已删除留言里没保存的内容">
+          <section className="mb-6" aria-label="没发出去的留言">
             <p className="text-sm text-ink-soft">
-              这些内容写在已被删除的心愿留言里，没有保存，可以复制。
+              这些内容写在已经收到或删除的心愿留言里，没有发出去，可以复制。
             </p>
             <DraftList drafts={left.drafts} onDelete={(ids) => void left.remove(ids)} />
           </section>

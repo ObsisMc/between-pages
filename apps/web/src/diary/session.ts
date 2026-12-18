@@ -434,7 +434,7 @@ export function createDiarySession({
         else if (view.closed) set({ closed: 'THREAD_CLOSED' });
         return {
           diaryId,
-          page: page.thread ? 'thread' : true,
+          ...(page.thread ? { thread: true as const } : { page: true as const }),
           ...(view.periodId ? { periodId: view.periodId } : {}),
           generationId: view.generationId,
           seq: view.seq,

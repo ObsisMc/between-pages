@@ -561,25 +561,35 @@ describe('WishesPage', () => {
     expect(screen.queryByRole('button', { name: '留言' })).toBeNull();
   });
 
-  it('[adr:wish-threads#8] ends writing when the wish is received meanwhile, unsent words kept', async () => {
+  it('[adr:wish-threads#8] keeps the first words of a thread whose wish was received meanwhile, after the wish leaves the list', async () => {
+    let received = false;
     withEditor({
+      // Received: the wish leaves the list, and an unwritten thread shows on no gift.
       'GET /api/wishes': () =>
-        Response.json(view({ theirs: [wish({ thread: { id: THREAD, unread: null, mark: 0 } })] })),
-      [`GET /api/wish-threads/${THREAD}`]: () => Response.json(threadState()),
+        Response.json(
+          received ? view({ wall: [gift({ wishId: wish().id })] }) : view({ theirs: [wish()] }),
+        ),
+      [`POST /api/wishes/${wish().id}/thread`]: () =>
+        Response.json({ thread: { id: THREAD, unread: null, mark: 0 } }),
+      [`GET /api/wish-threads/${THREAD}`]: () => Response.json(threadState({ closed: received })),
     });
     renderAt('/wishes', routes);
     fireEvent.click(await screen.findByRole('button', { name: '留言' }));
     await waitFor(() => expect(editable()).toBe('true'));
     await waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(0));
-    FakeSocket.answer = () => 'THREAD_CLOSED';
+    FakeSocket.answer = () => {
+      received = true;
+      return 'THREAD_CLOSED';
+    };
     const paste = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(paste, 'clipboardData', {
       value: { getData: (type: string) => (type === 'text/plain' ? '还想问一句' : '') },
     });
     document.querySelector('.ProseMirror')!.dispatchEvent(paste);
-    await screen.findByText('心愿已经收到，留言只读');
-    await waitFor(() => expect(screen.getAllByText(/还想问一句/).length).toBeGreaterThan(0));
-    expect(editable()).toBe('false');
+
+    const left = await screen.findByRole('region', { name: '没发出去的留言' });
+    await waitFor(() => expect(left.textContent).toContain('还想问一句'));
+    expect(screen.queryByRole('button', { name: '留言' })).toBeNull();
   });
 
   it('[adr:wish-threads#7] says which threads the partner deleted, and warns before deleting one they wrote in', async () => {

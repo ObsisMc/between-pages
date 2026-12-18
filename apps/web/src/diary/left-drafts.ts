@@ -7,13 +7,18 @@ type Editing = DiaryDraft['intent'];
 type Kind = 'page' | 'thread';
 
 /**
- * Whether the server says the document is gone. A list, even a fresh one, can leave out one
- * just made in another tab, whose input must still be sent; nothing else settles it.
+ * Whether the server says the document takes no more input here: deleted, or a thread whose
+ * wish was received or whose space is unbound (wish-threads 失败与恢复). A list, even a fresh
+ * one, can leave out one just made in another tab, whose input must still be sent; nothing
+ * else settles it.
  */
 async function goneOnServer(kind: Kind, id: string) {
   try {
-    if (kind === 'thread') await callApi('wishThread', { params: { threadId: id } });
-    else await callApi('sharedPage', { params: { pageId: id } });
+    if (kind === 'thread') {
+      const thread = await callApi('wishThread', { params: { threadId: id } });
+      return thread.closed || thread.readOnly;
+    }
+    await callApi('sharedPage', { params: { pageId: id } });
     return false;
   } catch (error) {
     return error instanceof ApiError && error.code === 'NOT_FOUND';
@@ -21,11 +26,11 @@ async function goneOnServer(kind: Kind, id: string) {
 }
 
 /**
- * Input left on this device for documents the server no longer lists (shared-pages and
- * wish-threads 失败与恢复): deleted while this device was offline, they can no longer be
- * opened, so their text is shown here, and stays until the user deletes it. `listed` is
- * undefined until the server has answered, since being offline says nothing about a
- * document.
+ * Input left on this device for documents the server no longer lists as open for writing
+ * (shared-pages and wish-threads 失败与恢复): deleted, or a thread closed, while this device was
+ * offline or as its editor went away, so nothing else shows their text; it is shown here, and
+ * stays until the user deletes it. `listed` is undefined until the server has answered, since
+ * being offline says nothing about a document; a new `listed` looks again.
  */
 export function useLeftDrafts(
   userId: string | undefined,
