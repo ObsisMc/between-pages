@@ -28,6 +28,11 @@ type Common = { viewer: CopyPerson; partner: CopyPerson; unbound: boolean };
 
 export type PageCopyInput = Common & { title: string; runs: CopyRun[] };
 
+export type ThreadRuns = readonly { author: string; text: string }[];
+/** A thread shows once it holds text; one emptied again shows nothing (wish-threads D7). */
+const written = (thread: ThreadRuns | null): thread is ThreadRuns =>
+  !!thread?.some((run) => run.text.trim());
+
 export type WishEntry = {
   authorId: string;
   name: string;
@@ -37,6 +42,8 @@ export type WishEntry = {
   note: string | null;
   /** The viewer's own "我在准备" on a wish of the partner. */
   preparing: boolean;
+  /** The wish's thread by its authors' runs, once someone wrote in it (wish-threads D7). */
+  thread: ThreadRuns | null;
 };
 export type WishesCopyInput = Common & { mine: WishEntry[]; theirs: WishEntry[] };
 
@@ -50,6 +57,8 @@ export type GiftEntry = {
   /** The occasion as the app names it, an anniversary's current name included. */
   occasion: string | null;
   card: string | null;
+  /** The thread of the wish it came from, on the wall only (wish-threads D4, D7). */
+  thread: ThreadRuns | null;
 };
 export type GiftsCopyInput = Common & { preparing: GiftEntry[]; wall: GiftEntry[] };
 
@@ -126,6 +135,12 @@ function builder(input: Common) {
       b.line(title, 1);
       if (input.unbound) b.line(UNBOUND_LINE);
     },
+    /** A thread under a wish or gift: its label, then the text in its authors' colors. */
+    thread(label: string, runs: ThreadRuns) {
+      b.line(label);
+      b.line('');
+      b.markdown(runs);
+    },
     legend() {
       b.line('');
       pair.forEach((person, i) => {
@@ -170,6 +185,7 @@ export function renderPage(input: PageCopyInput): TogetherDoc {
 export function renderWishes(input: WishesCopyInput): TogetherDoc {
   const b = builder(input);
   b.heading('心愿单');
+  if ([...input.mine, ...input.theirs].some((w) => written(w.thread))) b.legend();
   const list = (owner: CopyPerson, wishes: WishEntry[]) => {
     b.line(`${owner.name} 的心愿`, 2);
     if (!wishes.length) b.line('（还没有心愿）');
@@ -179,6 +195,7 @@ export function renderWishes(input: WishesCopyInput): TogetherDoc {
       const link = linkLine(wish.link, wish.preview);
       if (link) b.line(link);
       if (wish.note) b.note('备注：', wish.note, wish.authorId);
+      if (written(wish.thread)) b.thread('留言：', wish.thread);
     }
   };
   list(input.viewer, input.mine);
@@ -190,6 +207,7 @@ export function renderWishes(input: WishesCopyInput): TogetherDoc {
 export function renderGifts(input: GiftsCopyInput): TogetherDoc {
   const b = builder(input);
   b.heading('礼物墙');
+  if (input.wall.some((g) => written(g.thread))) b.legend();
   const gift = (g: GiftEntry, heading: 2 | 3) => {
     const when = [g.date && isoDateText(g.date), g.occasion].filter(Boolean).join(' · ');
     if (heading === 2) b.line(when || '没有日期', 2);
@@ -200,6 +218,7 @@ export function renderGifts(input: GiftsCopyInput): TogetherDoc {
     const link = linkLine(g.link, g.preview);
     if (link) b.line(link);
     if (g.card) b.note(`卡片（${b.nameOf(g.giverId)} 写）：`, g.card, g.giverId);
+    if (written(g.thread)) b.thread('当时的留言：', g.thread);
   };
   if (input.preparing.length) {
     b.line(PREPARING_HEADING, 2);

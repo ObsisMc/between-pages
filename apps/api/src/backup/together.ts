@@ -42,6 +42,7 @@ const NOTHING: ItemContent = { written: null, recheckAt: null, deleted: false };
 const OCCASIONS = { holiday: '节日', meeting: '见面', no_reason: '没什么理由' } as const;
 
 type Wishes = ResponseOf<'wishes'>;
+type ThreadTexts = Awaited<ReturnType<WishService['threadRuns']>>;
 type Anniversaries = ResponseOf<'anniversaries'>;
 type Person = { id: string; name: string };
 
@@ -101,7 +102,7 @@ export function createTogetherCopy(
   }
 
   const wish =
-    (preparing: ReadonlySet<string>) =>
+    (preparing: ReadonlySet<string>, threads: ThreadTexts) =>
     (w: Wishes['mine'][number]): WishEntry => ({
       authorId: w.authorId,
       name: w.name,
@@ -110,6 +111,7 @@ export function createTogetherCopy(
       preview: preview(w.preview),
       note: w.note,
       preparing: preparing.has(w.id),
+      thread: (w.thread && threads.get(w.thread.id)) ?? null,
     });
 
   async function summary(userId: string, item: Item, now: Date): Promise<ItemContent> {
@@ -127,13 +129,18 @@ export function createTogetherCopy(
     const view = await sources.wishes.view(userId);
     if (view === 'NOT_FOUND') return NOTHING;
     const pair = people(view);
+    // Threads never private: a preparation's has none, so both people's Docs hold the same.
+    const threads = await sources.wishes.threadRuns(
+      userId,
+      [...view.mine, ...view.theirs, ...view.wall].flatMap((r) => r.thread?.id ?? []),
+    );
     if (item === 'wishes') {
       const preparing = new Set(view.theirs.filter((w) => w.preparingGiftId).map((w) => w.id));
       const doc = renderWishes({
         ...pair,
         unbound: view.readOnly,
-        mine: view.mine.map(wish(new Set())),
-        theirs: view.theirs.map(wish(preparing)),
+        mine: view.mine.map(wish(new Set(), threads)),
+        theirs: view.theirs.map(wish(preparing, threads)),
       });
       return { written: { doc, coveredAt: now }, recheckAt: null, deleted: false };
     }
@@ -156,6 +163,7 @@ export function createTogetherCopy(
           ? anniversaryName(anniversary, named)
           : (g.anniversary?.name ?? (g.occasion ? OCCASIONS[g.occasion] : null)),
         card: g.card?.text || null,
+        thread: (g.thread && threads.get(g.thread.id)) ?? null,
       };
     };
     const doc = renderGifts({

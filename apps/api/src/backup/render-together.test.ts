@@ -25,7 +25,14 @@ describe('render-together', () => {
   });
 
   it("lists the viewer's wishes first, with hearts, the link's site and title, and the viewer's own preparing", () => {
-    const wish = { want: null, link: null, preview: null, note: null, preparing: false };
+    const wish = {
+      want: null,
+      link: null,
+      preview: null,
+      note: null,
+      preparing: false,
+      thread: null,
+    };
     const doc = renderWishes({
       ...pair,
       mine: [],
@@ -50,7 +57,7 @@ describe('render-together', () => {
   });
 
   it('puts the giver’s own preparing section first and the wall newest first, with cards', () => {
-    const gift = { link: null, preview: null, card: null, occasion: null };
+    const gift = { link: null, preview: null, card: null, occasion: null, thread: null };
     const doc = renderGifts({
       ...pair,
       preparing: [
@@ -111,5 +118,65 @@ describe('render-together', () => {
     expect(doc.text).toBe(
       '纪念日\nAnn 的生日  3 月 14 日\n备注：爱吃蛋糕（Bo 记的）\n第一次见面  2023 年 9 月 1 日\n（Ann 记的）',
     );
+  });
+
+  it('[adr:wish-threads#9] adds a written thread under its wish and wall gift in its authors’ colors, with the legend', () => {
+    const thread = [
+      { author: bo.id, text: '哪个灰？' },
+      { author: ann.id, text: '\n深灰' },
+    ];
+    const wishes = renderWishes({
+      ...pair,
+      mine: [],
+      theirs: [
+        {
+          authorId: ann.id,
+          name: '围巾',
+          want: null,
+          link: null,
+          preview: null,
+          note: null,
+          preparing: false,
+          thread,
+        },
+        // Emptied again: nothing to show.
+        {
+          authorId: ann.id,
+          name: '帽子',
+          want: null,
+          link: null,
+          preview: null,
+          note: null,
+          preparing: false,
+          thread: [{ author: ann.id, text: ' ' }],
+        },
+      ],
+    });
+    expect(wishes.text).toBe(
+      '心愿单\n■ Ann   ■ Bo\nBo 的心愿\n（还没有心愿）\nAnn 的心愿\n围巾\n留言：\n哪个灰？\n深灰\n帽子',
+    );
+    const asked = wishes.text.indexOf('哪个灰？');
+    const answered = wishes.text.indexOf('深灰');
+    const colorAt = (at: number) => wishes.colors.find((c) => c.start <= at && at < c.end)?.rgb;
+    expect(colorAt(asked)).toBeDefined();
+    expect(colorAt(answered)).toBeDefined();
+    expect(colorAt(asked)).not.toEqual(colorAt(answered));
+
+    const gift = { link: null, preview: null, card: null, occasion: null, date: '2026-12-18' };
+    const gifts = renderGifts({
+      ...pair,
+      preparing: [],
+      wall: [{ ...gift, giverId: bo.id, receiverId: ann.id, name: '围巾', thread }],
+    });
+    expect(gifts.text).toBe(
+      '礼物墙\n■ Ann   ■ Bo\n2026 年 12 月 18 日\n围巾  Bo 送给 Ann\n当时的留言：\n哪个灰？\n深灰',
+    );
+    // Without a thread, no legend: the Docs stay as they were.
+    const plain = renderGifts({
+      ...pair,
+      preparing: [],
+      wall: [{ ...gift, giverId: bo.id, receiverId: ann.id, name: '围巾', thread: null }],
+    });
+    expect(plain.text).not.toContain('■');
   });
 });

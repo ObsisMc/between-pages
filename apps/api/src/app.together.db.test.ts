@@ -171,9 +171,20 @@ const createPage = async (who: Person, title: string) =>
   ).page;
 
 let nextClient = 7100;
-/** Types into a page from a new editor instance over the real socket, and waits for the ACK. */
-async function typeInPage(who: Person, pageId: string, text: string) {
-  const view = await openPage(who, pageId);
+/**
+ * Types into a page, or another document as `open` reads it, from a new editor instance over
+ * the real socket, and waits for the ACK.
+ */
+async function typeInPage(
+  who: Person,
+  pageId: string,
+  text: string,
+  open: (
+    who: Person,
+    id: string,
+  ) => Promise<{ generationId: string; seq: number; state: string }> = openPage,
+) {
+  const view = await open(who, pageId);
   const socket = await connectSocket(app, who.cookie, ORIGIN);
   socket.send({
     v: 1,
@@ -632,5 +643,34 @@ describe.runIf(testDatabaseUrl)('the Together copy', () => {
     await send(a, 'POST', routes.disconnectGoogle.path);
     await query(`delete from google_connections where user_id = $1`, [a.id]);
     expect((await connect(b, a.permissionId)).statusCode).toBe(200);
+  });
+
+  it('[adr:wish-threads#9] writes a thread into both Wishes Docs, then under its gift on the wall', async () => {
+    const { a, b } = await couple();
+    const wish = await createWish(a, '灰色围巾');
+    const { thread } = await ok<ResponseOf<'openWishThread'>>(
+      send(b, 'POST', path(routes.openWishThread.path, wish.id)),
+    );
+    await drain([a, b]);
+    await query(`delete from google_item_work where user_id = any($1)`, [[a.id, b.id]]);
+    const openThread = async (who: Person, id: string) =>
+      routes.wishThread.response.parse((await get(who, path(routes.wishThread.path, id))).json());
+    await typeInPage(b, thread.id, '哪个灰？', openThread);
+    await together.intake(new Date(), [a.id, b.id]);
+    // A thread's commit queues the Wishes summary only: no page, no day.
+    for (const who of [a, b]) expect(await workOf(who)).toEqual(['wishes']);
+    await drain([a, b]);
+    for (const who of [a, b]) {
+      const text = docNamed(who, 'Wishes')!.text;
+      expect(text).toContain(legend(a, b));
+      expect(text).toContain('灰色围巾  ♥♥♥\n留言：\n哪个灰？');
+    }
+
+    await ok(send(a, 'POST', path(routes.receiveWish.path, wish.id), { requestId: randomUUID() }));
+    await drain([a, b]);
+    for (const who of [a, b]) {
+      expect(docNamed(who, 'Wishes')!.text).not.toContain('哪个灰？');
+      expect(docNamed(who, 'Gifts')!.text).toContain('当时的留言：\n哪个灰？');
+    }
   });
 });
