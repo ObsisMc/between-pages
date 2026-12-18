@@ -561,7 +561,7 @@ describe('WishesPage', () => {
     expect(screen.queryByRole('button', { name: '留言' })).toBeNull();
   });
 
-  it('[adr:wish-threads#3] ends writing when the wish is received meanwhile, unsent words kept', async () => {
+  it('[adr:wish-threads#8] ends writing when the wish is received meanwhile, unsent words kept', async () => {
     withEditor({
       'GET /api/wishes': () =>
         Response.json(view({ theirs: [wish({ thread: { id: THREAD, unread: null, mark: 0 } })] })),
