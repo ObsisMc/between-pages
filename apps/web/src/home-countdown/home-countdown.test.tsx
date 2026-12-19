@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
-import confetti from 'canvas-confetti';
 import { renderAt, stubApi } from '../../test/render.tsx';
 import { celebrate } from '../celebrate/index.ts';
 import { HomeCountdown } from './index.ts';
@@ -12,7 +11,8 @@ import type { CountdownAnniversary } from './countdown.ts';
 
 // jsdom has no canvas, so the confetti library is a spy: whether confetti is thrown matters
 // here, not how it falls.
-vi.mock('canvas-confetti', () => ({ default: vi.fn(() => null) }));
+const confetti = vi.hoisted(() => vi.fn<(options?: { origin?: object }) => null>(() => null));
+vi.mock('canvas-confetti', () => ({ default: { create: () => confetti } }));
 
 const ME = '6f1c1d0e-0000-4000-8000-000000000001';
 const PARTNER = '6f1c1d0e-0000-4000-8000-000000000002';

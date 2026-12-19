@@ -737,6 +737,114 @@ describe('WishesPage', () => {
     expect(within(offered).queryByRole('button', { name: '编辑' })).toBeNull();
   });
 
+  it('[adr:gift-ideas#2] sends the same hearts again under a request whose answer was lost, other hearts as a new one', async () => {
+    const sent: { requestId: string; want: number }[] = [];
+    stub({
+      'GET /api/wishes': () => Response.json(view({ ideasTheirs: [idea()] })),
+      [`POST /api/wishes/${idea().id}/want`]: (init) => {
+        sent.push(JSON.parse(init!.body as string));
+        throw new TypeError('the answer was lost');
+      },
+      'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+    });
+    renderAt('/wishes', routes);
+    openTab(await screen.findByRole('tab', { name: '给我' }));
+    const offered = screen.getByRole('region', { name: 'bo 想送我的' });
+    const tap = async (hearts: number) => {
+      fireEvent.click(within(offered).getByRole('button', { name: `${hearts} 颗心` }));
+      await waitFor(() =>
+        expect(within(offered).getByRole('button', { name: `${hearts} 颗心` })).toHaveProperty(
+          'disabled',
+          false,
+        ),
+      );
+    };
+    await tap(3);
+    await tap(3);
+    await tap(4);
+    expect(sent.map((s) => s.want)).toEqual([3, 3, 4]);
+    expect(sent[1]!.requestId).toBe(sent[0]!.requestId);
+    expect(sent[2]!.requestId).not.toBe(sent[0]!.requestId);
+  });
+
+  it('[adr:gift-ideas#11] rests the phone switch on what is new in the fresh answer, not in the one cached from before', async () => {
+    let theirs: object[] = [];
+    stub({
+      'GET /api/wishes': () => Response.json(view({ ideasTheirs: theirs })),
+      'POST /api/space/seen': () => Response.json({ recorded: true }),
+      'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+      ...anniversaries(),
+    });
+    const { router } = renderAt('/wishes', [...routes, { path: '/away', element: <p>away</p> }]);
+    openTab(await screen.findByRole('tab', { name: '给我' }));
+    await act(() => router.navigate('/away'));
+    theirs = [idea({ unread: 'new', mark: 1 })];
+    await act(() => router.navigate('/wishes'));
+    openTab(await screen.findByRole('tab', { name: '给我' }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('radio', { name: /TA 想送的 1/, hidden: true })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+  });
+
+  it('[adr:gift-ideas#3] tells a wall gift off a list goes back to it, and says nothing of its thread going', async () => {
+    const asked: string[] = [];
+    vi.spyOn(window, 'confirm').mockImplementation((message) => {
+      asked.push(String(message));
+      return false;
+    });
+    stub({
+      'GET /api/wishes': () =>
+        Response.json(
+          view({
+            wall: [
+              gift({
+                authorId: ME.id,
+                giverId: ME.id,
+                receiverId: PARTNER.id,
+                wishId: wish().id,
+                thread: { id: '0d0d0d0d-0000-4000-8000-000000000001', unread: null, mark: 0 },
+              }),
+            ],
+          }),
+        ),
+      'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+      ...anniversaries(),
+    });
+    renderAt('/wishes', routes);
+    openTab(await screen.findByRole('tab', { name: /礼物墙/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    fireEvent.click(await screen.findByRole('button', { name: '删除' }));
+    expect(asked).toEqual([
+      '从礼物墙删除"花"？它会带着留言回到原来的清单上。已经备份到对方 Google Drive 的内容不会因此删除。',
+    ]);
+  });
+
+  it('[adr:wishes-and-gifts#8] shows an item’s new picture after its old one failed to load', async () => {
+    let image = 'https://img.example/s.jpg';
+    stub({
+      'GET /api/wishes': () =>
+        Response.json(view({ theirs: [wish({ preview: { ...wish().preview, image } })] })),
+      ...anniversaries(),
+    });
+    const { client } = renderAt('/wishes', routes);
+    const theirs = await screen.findByRole('region', { name: 'bo 想要的' });
+    fireEvent.error(within(theirs).getByRole('listitem').querySelector('img')!);
+    await waitFor(() =>
+      expect(within(theirs).getByRole('listitem').querySelector('img')).toBeNull(),
+    );
+    image = 'https://img.example/new.jpg';
+    await act(() => client.invalidateQueries({ queryKey: ['wishes'] }));
+    await waitFor(() =>
+      expect(within(theirs).getByRole('listitem').querySelector('img')?.getAttribute('src')).toBe(
+        image,
+      ),
+    );
+  });
+
   it('[adr:gift-ideas#3] offers "送出了" to the giver and "收到了" to the receiver of each kind', async () => {
     const given = vi.fn(() => Response.json({ giftId: gift().id }));
     stub({
