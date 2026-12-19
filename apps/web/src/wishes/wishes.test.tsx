@@ -73,6 +73,8 @@ const spaces = () =>
     spaces: [
       {
         id: '0e0e0e0e-0000-4000-8000-000000000009',
+        createdAt: AT,
+        state: 'active',
         participants: [
           { user: ME, authorSlot: 1 },
           { user: PARTNER, authorSlot: 2 },
@@ -673,6 +675,26 @@ describe('WishesPage', () => {
     expect(within(panel).getByRole('region', { name: '我想要的' }).className.split(' ')).toEqual(
       expect.arrayContaining(['hidden', 'md:block']),
     );
+  });
+
+  it('[adr:gift-ideas#11] marks each item on its left, on a phone too: its picture, else a gift in its author’s ink', async () => {
+    stub({
+      'GET /api/wishes': () =>
+        Response.json(view({ theirs: [wish()], ideasMine: [idea({ authorId: ME.id })] })),
+      ...anniversaries(),
+    });
+    renderAt('/wishes', routes);
+    const theirs = await screen.findByRole('region', { name: 'bo 想要的' });
+    const picture = within(theirs).getByRole('listitem').firstElementChild!;
+    expect(picture.querySelector('img')?.getAttribute('src')).toBe('https://img.example/s.jpg');
+    const giving = screen.getByRole('region', { name: '我想送 bo 的' });
+    const mark = () => within(giving).getByRole('listitem').firstElementChild!;
+    expect(mark().querySelector('svg')).not.toBeNull();
+    // The ink comes with the space's people, which load beside the lists.
+    await waitFor(() =>
+      expect(mark().getAttribute('class')!.split(' ')).toContain('text-author-1'),
+    );
+    expect(mark().getAttribute('class')!.split(' ')).not.toContain('hidden');
   });
 
   it('[adr:gift-ideas#2] lets the receiver set an idea’s hearts, and shows its author who set them', async () => {
