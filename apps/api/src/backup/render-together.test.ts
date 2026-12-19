@@ -24,13 +24,12 @@ describe('render-together', () => {
     expect(replacedName('Wishes')).toBe('Wishes（在 Google 改过，已停止更新）');
   });
 
-  it("lists the viewer's wishes first, with hearts, the link's site and title, and the viewer's own preparing", () => {
+  it("[adr:gift-ideas#9] lists the viewer's wishes first, with hearts and the link's site and title, then both lists of gift ideas with who set their hearts", () => {
     const wish = {
       want: null,
       link: null,
       preview: null,
       note: null,
-      preparing: false,
       thread: null,
     };
     const doc = renderWishes({
@@ -45,25 +44,41 @@ describe('render-together', () => {
           link: 'https://shop.example/1',
           preview: { site: '店', title: '灰围巾' },
           note: '深灰',
-          preparing: true,
         },
       ],
+      ideasMine: [
+        { ...wish, authorId: bo.id, name: '香薰', want: 3 },
+        { ...wish, authorId: bo.id, name: '手套' },
+      ],
+      ideasTheirs: [],
     });
     expect(doc.title).toBe('Wishes');
     expect(doc.text).toBe(
-      '心愿单\nBo 的心愿\n（还没有心愿）\nAnn 的心愿\n围巾  ♥♥  · 我在准备\nhttps://shop.example/1（店 · 灰围巾）\n备注：深灰',
+      [
+        '心愿单',
+        'Bo 的心愿',
+        '（还没有心愿）',
+        'Ann 的心愿',
+        '围巾  ♥♥',
+        'https://shop.example/1（店 · 灰围巾）',
+        '备注：深灰',
+        'Bo 想送 Ann 的',
+        '香薰',
+        'Ann 点了 ♥♥♥',
+        '手套',
+        'Ann 想送 Bo 的',
+        '（还没有想送的）',
+      ].join('\n'),
     );
-    expect(doc.headings.map((h) => h.level)).toEqual([1, 2, 2, 3]);
+    expect(doc.headings.map((h) => h.level)).toEqual([1, 2, 2, 3, 2, 3, 3, 2]);
   });
 
-  it('puts the giver’s own preparing section first and the wall newest first, with cards', () => {
+  it('[adr:gift-ideas#9] puts the wall newest first, with cards, and no preparing section', () => {
     const gift = { link: null, preview: null, card: null, occasion: null, thread: null };
     const doc = renderGifts({
       ...pair,
-      preparing: [
-        { ...gift, giverId: bo.id, receiverId: ann.id, name: '书', date: null, card: '给你' },
-      ],
       wall: [
+        { ...gift, giverId: bo.id, receiverId: ann.id, name: '书', date: null, card: '给你' },
         { ...gift, giverId: ann.id, receiverId: bo.id, name: '笔', date: '2025-01-02' },
         {
           ...gift,
@@ -78,13 +93,13 @@ describe('render-together', () => {
     expect(doc.text).toBe(
       [
         '礼物墙',
-        '准备中（还没揭晓，只在你的 Drive 里）',
-        '书  Bo 送给 Ann',
-        '卡片（Bo 写）：给你',
         '2026 年 10 月 28 日 · Ann 的生日',
         '花  Bo 送给 Ann',
         '2025 年 1 月 2 日',
         '笔  Ann 送给 Bo',
+        '没有日期',
+        '书  Bo 送给 Ann',
+        '卡片（Bo 写）：给你',
       ].join('\n'),
     );
   });
@@ -136,7 +151,6 @@ describe('render-together', () => {
           link: null,
           preview: null,
           note: null,
-          preparing: false,
           thread,
         },
         // Emptied again: nothing to show.
@@ -147,13 +161,14 @@ describe('render-together', () => {
           link: null,
           preview: null,
           note: null,
-          preparing: false,
           thread: [{ author: ann.id, text: ' ' }],
         },
       ],
+      ideasMine: [],
+      ideasTheirs: [],
     });
     expect(wishes.text).toBe(
-      '心愿单\n■ Ann   ■ Bo\nBo 的心愿\n（还没有心愿）\nAnn 的心愿\n围巾\n留言：\n哪个灰？\n深灰\n帽子',
+      '心愿单\n■ Ann   ■ Bo\nBo 的心愿\n（还没有心愿）\nAnn 的心愿\n围巾\n留言：\n哪个灰？\n深灰\n帽子\nBo 想送 Ann 的\n（还没有想送的）\nAnn 想送 Bo 的\n（还没有想送的）',
     );
     const asked = wishes.text.indexOf('哪个灰？');
     const answered = wishes.text.indexOf('深灰');
@@ -165,7 +180,6 @@ describe('render-together', () => {
     const gift = { link: null, preview: null, card: null, occasion: null, date: '2026-12-18' };
     const gifts = renderGifts({
       ...pair,
-      preparing: [],
       wall: [{ ...gift, giverId: bo.id, receiverId: ann.id, name: '围巾', thread }],
     });
     expect(gifts.text).toBe(
@@ -174,7 +188,6 @@ describe('render-together', () => {
     // Without a thread, no legend: the Docs stay as they were.
     const plain = renderGifts({
       ...pair,
-      preparing: [],
       wall: [{ ...gift, giverId: bo.id, receiverId: ann.id, name: '围巾', thread: null }],
     });
     expect(plain.text).not.toContain('■');

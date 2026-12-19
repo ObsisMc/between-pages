@@ -4,9 +4,8 @@ import { SLOT_COLORS, clean, docHash, type CopyPerson, type CopyRun } from './re
 
 // The `Together` Docs (google-copy-beyond-diaries D4): one per shared page and three
 // summaries, laid out as the app shows them, each rendered whole from the state the viewer
-// can read (D6). Pure: what goes in is already filtered for the viewer, so a gift in
-// preparation reaches only the giver's input (D3). Colors follow the space's slots, as on
-// the day Doc.
+// can read (D6). Pure: nothing in a space is private (gift-ideas D6), so both people's
+// Docs hold the same records. Colors follow the space's slots, as on the day Doc.
 
 export const TOGETHER_FOLDER = 'Together';
 export const PAGES_FOLDER = 'Shared pages';
@@ -14,7 +13,6 @@ export const PAGES_FOLDER = 'Shared pages';
 export const UNTITLED = '未命名页面';
 /** Under the heading of every `Together` Doc once the space is unbound (D7). */
 export const UNBOUND_LINE = '（已解绑，内容不再更新）';
-export const PREPARING_HEADING = '准备中（还没揭晓，只在你的 Drive 里）';
 
 export type TogetherDoc = DocParts & {
   /** The Drive file name: the page title, or `Wishes`, `Gifts`, `Anniversaries`. */
@@ -40,12 +38,17 @@ export type WishEntry = {
   link: string | null;
   preview: { title: string | null; site: string | null } | null;
   note: string | null;
-  /** The viewer's own "我在准备" on a wish of the partner. */
-  preparing: boolean;
   /** The wish's thread by its authors' runs, once someone wrote in it (wish-threads D7). */
   thread: ThreadRuns | null;
 };
-export type WishesCopyInput = Common & { mine: WishEntry[]; theirs: WishEntry[] };
+/** A wish's hearts are its author's; an idea's its receiver's, written as who set them. */
+export type WishesCopyInput = Common & {
+  mine: WishEntry[];
+  theirs: WishEntry[];
+  /** The viewer's gift ideas for the partner, and the partner's for the viewer (gift-ideas D8). */
+  ideasMine: WishEntry[];
+  ideasTheirs: WishEntry[];
+};
 
 export type GiftEntry = {
   giverId: string;
@@ -60,7 +63,7 @@ export type GiftEntry = {
   /** The thread of the wish it came from, on the wall only (wish-threads D4, D7). */
   thread: ThreadRuns | null;
 };
-export type GiftsCopyInput = Common & { preparing: GiftEntry[]; wall: GiftEntry[] };
+export type GiftsCopyInput = Common & { wall: GiftEntry[] };
 
 export type AnniversaryEntry = {
   authorId: string;
@@ -181,52 +184,56 @@ export function renderPage(input: PageCopyInput): TogetherDoc {
   return b.done(name, [ROOT_FOLDER, TOGETHER_FOLDER, PAGES_FOLDER]);
 }
 
-/** Both wish lists, the viewer's first; the viewer's own "我在准备" marked (D3, D4). */
+/**
+ * Both wish lists, the viewer's first, then both lists of gift ideas, the viewer's first
+ * (D4; gift-ideas D8). An idea's hearts say who set them, and only once set.
+ */
 export function renderWishes(input: WishesCopyInput): TogetherDoc {
   const b = builder(input);
   b.heading('心愿单');
-  if ([...input.mine, ...input.theirs].some((w) => written(w.thread))) b.legend();
-  const list = (owner: CopyPerson, wishes: WishEntry[]) => {
-    b.line(`${owner.name} 的心愿`, 2);
-    if (!wishes.length) b.line('（还没有心愿）');
-    for (const wish of wishes) {
-      const hearts = wish.want ? `  ${'♥'.repeat(wish.want)}` : '';
-      b.line(`${wish.name}${hearts}${wish.preparing ? '  · 我在准备' : ''}`, 3, wish.authorId);
-      const link = linkLine(wish.link, wish.preview);
+  const all = [...input.mine, ...input.theirs, ...input.ideasMine, ...input.ideasTheirs];
+  if (all.some((w) => written(w.thread))) b.legend();
+  const hearts = (want: number | null) => (want ? '♥'.repeat(want) : '');
+  const list = (title: string, empty: string, items: WishEntry[], receiver: CopyPerson | null) => {
+    b.line(title, 2);
+    if (!items.length) b.line(empty);
+    for (const item of items) {
+      b.line(
+        receiver || !item.want ? item.name : `${item.name}  ${hearts(item.want)}`,
+        3,
+        item.authorId,
+      );
+      if (receiver && item.want) b.line(`${receiver.name} 点了 ${hearts(item.want)}`);
+      const link = linkLine(item.link, item.preview);
       if (link) b.line(link);
-      if (wish.note) b.note('备注：', wish.note, wish.authorId);
-      if (written(wish.thread)) b.thread('留言：', wish.thread);
+      if (item.note) b.note('备注：', item.note, item.authorId);
+      if (written(item.thread)) b.thread('留言：', item.thread);
     }
   };
-  list(input.viewer, input.mine);
-  list(input.partner, input.theirs);
+  const { viewer, partner } = input;
+  list(`${viewer.name} 的心愿`, '（还没有心愿）', input.mine, null);
+  list(`${partner.name} 的心愿`, '（还没有心愿）', input.theirs, null);
+  list(`${viewer.name} 想送 ${partner.name} 的`, '（还没有想送的）', input.ideasMine, partner);
+  list(`${partner.name} 想送 ${viewer.name} 的`, '（还没有想送的）', input.ideasTheirs, viewer);
   return b.done('Wishes', [ROOT_FOLDER, TOGETHER_FOLDER]);
 }
 
-/** The gift wall newest first; the giver's own gifts in preparation in a section above (D3). */
+/** The gift wall newest first (D3); nothing is prepared in private (gift-ideas D8). */
 export function renderGifts(input: GiftsCopyInput): TogetherDoc {
   const b = builder(input);
   b.heading('礼物墙');
   if (input.wall.some((g) => written(g.thread))) b.legend();
-  const gift = (g: GiftEntry, heading: 2 | 3) => {
+  if (!input.wall.length) b.line('（礼物墙上还没有礼物）');
+  const wall = [...input.wall].sort((x, y) => (y.date ?? '').localeCompare(x.date ?? ''));
+  for (const g of wall) {
     const when = [g.date && isoDateText(g.date), g.occasion].filter(Boolean).join(' · ');
-    if (heading === 2) b.line(when || '没有日期', 2);
-    b.line(
-      `${g.name}  ${b.nameOf(g.giverId)} 送给 ${b.nameOf(g.receiverId)}`,
-      heading === 3 ? 3 : undefined,
-    );
+    b.line(when || '没有日期', 2);
+    b.line(`${g.name}  ${b.nameOf(g.giverId)} 送给 ${b.nameOf(g.receiverId)}`);
     const link = linkLine(g.link, g.preview);
     if (link) b.line(link);
     if (g.card) b.note(`卡片（${b.nameOf(g.giverId)} 写）：`, g.card, g.giverId);
     if (written(g.thread)) b.thread('当时的留言：', g.thread);
-  };
-  if (input.preparing.length) {
-    b.line(PREPARING_HEADING, 2);
-    for (const g of input.preparing) gift(g, 3);
   }
-  if (!input.wall.length) b.line('（礼物墙上还没有礼物）');
-  const wall = [...input.wall].sort((x, y) => (y.date ?? '').localeCompare(x.date ?? ''));
-  for (const g of wall) gift(g, 2);
   return b.done('Gifts', [ROOT_FOLDER, TOGETHER_FOLDER]);
 }
 

@@ -17,8 +17,8 @@ import {
 // What one `Together` Doc in one person's Drive holds (google-copy-beyond-diaries D2–D7).
 // Everything is read through the services' own per-viewer reads, the ones the routes use,
 // so a Doc never holds what the person cannot read in the app (invariant 1): the summaries
-// through `wishes` and `anniversaries` (private rows filtered, a gift in preparation only for
-// its giver, invariant 2), a page through `shared-pages`, whose copy entry alone also reads a
+// through `wishes` and `anniversaries` (nothing in a space is private, gift-ideas D6), a page
+// through `shared-pages`, whose copy entry alone also reads a
 // deleted page's last commit, for the two people of its space (D7). A page is written at
 // its newest history point as a day is; a summary at its state now.
 
@@ -102,7 +102,7 @@ export function createTogetherCopy(
   }
 
   const wish =
-    (preparing: ReadonlySet<string>, threads: ThreadTexts) =>
+    (threads: ThreadTexts) =>
     (w: Wishes['mine'][number]): WishEntry => ({
       authorId: w.authorId,
       name: w.name,
@@ -110,7 +110,6 @@ export function createTogetherCopy(
       link: w.link,
       preview: preview(w.preview),
       note: w.note,
-      preparing: preparing.has(w.id),
       thread: (w.thread && threads.get(w.thread.id)) ?? null,
     });
 
@@ -129,18 +128,21 @@ export function createTogetherCopy(
     const view = await sources.wishes.view(userId);
     if (view === 'NOT_FOUND') return NOTHING;
     const pair = people(view);
-    // Threads never private: a preparation's has none, so both people's Docs hold the same.
+    // Nothing is private (gift-ideas D6): both people's Docs hold the same threads.
     const threads = await sources.wishes.threadRuns(
       userId,
-      [...view.mine, ...view.theirs, ...view.wall].flatMap((r) => r.thread?.id ?? []),
+      [...view.mine, ...view.theirs, ...view.ideasMine, ...view.ideasTheirs, ...view.wall].flatMap(
+        (r) => r.thread?.id ?? [],
+      ),
     );
     if (item === 'wishes') {
-      const preparing = new Set(view.theirs.filter((w) => w.preparingGiftId).map((w) => w.id));
       const doc = renderWishes({
         ...pair,
         unbound: view.readOnly,
-        mine: view.mine.map(wish(new Set(), threads)),
-        theirs: view.theirs.map(wish(preparing, threads)),
+        mine: view.mine.map(wish(threads)),
+        theirs: view.theirs.map(wish(threads)),
+        ideasMine: view.ideasMine.map(wish(threads)),
+        ideasTheirs: view.ideasTheirs.map(wish(threads)),
       });
       return { written: { doc, coveredAt: now }, recheckAt: null, deleted: false };
     }
@@ -169,7 +171,6 @@ export function createTogetherCopy(
     const doc = renderGifts({
       ...pair,
       unbound: view.readOnly,
-      preparing: view.preparing.map(gift),
       wall: view.wall.map(gift),
     });
     return { written: { doc, coveredAt: now }, recheckAt: null, deleted: false };

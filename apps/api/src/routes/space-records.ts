@@ -15,8 +15,8 @@ const MESSAGES = {
 } as const satisfies Record<Refusal, string>;
 
 /**
- * Every space-record answer is no-store: it holds the caller's private preparations or
- * reminders. A refusal goes out as its error.
+ * Every space-record answer is no-store: it holds what only the two of a space may read,
+ * and the caller's own reminders. A refusal goes out as its error.
  */
 export const answer = <T extends object>(reply: FastifyReply, result: T | Refusal) => {
   reply.header('cache-control', 'no-store');

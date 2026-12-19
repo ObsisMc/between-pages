@@ -319,6 +319,47 @@ describe.runIf(testDatabaseUrl)('the Together copy', () => {
     expect(count()).toBe(1);
   });
 
+  it('[adr:gift-ideas#9] writes both idea lists into both Wishes Docs, and gifts from either side with no preparing section', async () => {
+    const { a, b } = await couple();
+    const idea = (
+      await ok<ResponseOf<'createWish'>>(
+        send(a, 'POST', routes.createWish.path, {
+          requestId: randomUUID(),
+          kind: 'idea',
+          name: '香薰',
+          link: null,
+          note: null,
+          want: null,
+        }),
+      )
+    ).wish;
+    await ok(
+      send(b, 'POST', path(routes.setIdeaWant.path, idea.id), {
+        requestId: randomUUID(),
+        want: 2,
+      }),
+    );
+    const wish = await createWish(b, '围巾');
+    await drain([a, b]);
+    for (const who of [a, b]) {
+      const text = docNamed(who, 'Wishes')!.text;
+      expect(text).toContain(`${a.name} 想送 ${b.name} 的\n香薰\n${b.name} 点了 ♥♥`);
+      expect(text).toContain(`${b.name} 想送 ${a.name} 的\n（还没有想送的）`);
+    }
+
+    // A gives B's wish and B receives A's idea: both reach both walls.
+    await ok(send(a, 'POST', path(routes.giveWish.path, wish.id), { requestId: randomUUID() }));
+    await ok(send(b, 'POST', path(routes.receiveWish.path, idea.id), { requestId: randomUUID() }));
+    await drain([a, b]);
+    for (const who of [a, b]) {
+      const gifts = docNamed(who, 'Gifts')!.text;
+      expect(gifts).toContain(`围巾  ${a.name} 送给 ${b.name}`);
+      expect(gifts).toContain(`香薰  ${a.name} 送给 ${b.name}`);
+      expect(gifts).not.toContain('准备中');
+      expect(docNamed(who, 'Wishes')!.text).not.toContain('香薰');
+    }
+  });
+
   it('[adr:google-copy-beyond-diaries#5] sets a summary changed in Google aside, remakes a deleted one, and never deletes in Drive', async () => {
     const { a, b } = await couple();
     await createWish(a, '茶');
