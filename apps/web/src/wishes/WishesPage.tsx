@@ -252,15 +252,15 @@ function Record({
   record,
   report,
   className,
-  icon = true,
+  mark,
   children,
 }: {
   type: SeenTarget['type'];
   record: { id: string; unread: Wish['unread']; mark: number };
   report: (target: SeenTarget) => void;
   className: string;
-  /** A wall gift keeps its gift mark; a list item shows its picture or nothing (D9). */
-  icon?: boolean;
+  /** What stands on the record's left: a picture or its gift mark, on every screen (D9). */
+  mark: ReactNode;
   children: ReactNode;
 }) {
   const ref = useSeen(record.unread ? { type, id: record.id, mark: record.mark } : null, report);
@@ -270,14 +270,7 @@ function Record({
       ref={ref}
       className={cn('flex gap-4 border-b border-line py-6', className)}
     >
-      {icon && (
-        <span
-          aria-hidden="true"
-          className="hidden size-12 shrink-0 items-center justify-center rounded-xl bg-accent text-warm sm:flex [&_svg]:size-5"
-        >
-          <GiftIcon />
-        </span>
-      )}
+      {mark}
       <div className="min-w-0 flex-1">{children}</div>
     </li>
   );
@@ -395,15 +388,40 @@ function ItemLink({ link, preview }: { link: string | null; preview: Wish['previ
   );
 }
 
-/** A preview picture on the item's left, only when there is one (D9). */
-function ItemPicture({ link, preview }: { link: string | null; preview: Wish['preview'] }) {
-  const [broken, setBroken] = useState(false);
-  if (!link || !preview?.image || broken) return null;
+const markBox = 'size-12 shrink-0 rounded-xl sm:size-16';
+
+/**
+ * The gift mark on a record's left, in the ink of the list's author so the two lists tell
+ * apart without an edge (D9); a wall gift, or an unknown author, keeps the warm one.
+ */
+function GiftMark({ slot }: { slot?: number | undefined }) {
   return (
-    <a href={link} target="_blank" rel="noopener noreferrer" className="shrink-0">
+    <span
+      aria-hidden="true"
+      className={cn(
+        markBox,
+        'flex items-center justify-center [&_svg]:size-5 sm:[&_svg]:size-6',
+        slot === 1
+          ? 'bg-author-1/10 text-author-1'
+          : slot === 2
+            ? 'bg-author-2/10 text-author-2'
+            : 'bg-accent text-warm',
+      )}
+    >
+      <GiftIcon />
+    </span>
+  );
+}
+
+/** An item's link picture when there is one, else its gift mark (D9). */
+function ItemMark({ item, slot }: { item: Wish; slot: number | undefined }) {
+  const [broken, setBroken] = useState(false);
+  if (!item.link || !item.preview?.image || broken) return <GiftMark slot={slot} />;
+  return (
+    <a href={item.link} target="_blank" rel="noopener noreferrer" className="shrink-0">
       <img
-        className="size-16 rounded-lg object-cover"
-        src={preview.image}
+        className={cn(markBox, 'object-cover')}
+        src={item.preview.image}
         alt=""
         referrerPolicy="no-referrer"
         onError={() => setBroken(true)}
@@ -418,10 +436,13 @@ function ItemPicture({ link, preview }: { link: string | null; preview: Wish['pr
  */
 function Item({
   item,
+  slot,
   view,
   report,
 }: {
   item: Wish;
+  /** Its author's slot, for the ink of its mark. */
+  slot: number | undefined;
   view: WishesView;
   report: (t: SeenTarget) => void;
 }) {
@@ -433,7 +454,13 @@ function Item({
   const receiving = receiverOf(item, view) === view.me.id;
   const noun = item.kind === 'wish' ? '心愿' : '想送的';
   return (
-    <Record type="wish" record={item} report={report} className={item.kind} icon={false}>
+    <Record
+      type="wish"
+      record={item}
+      report={report}
+      className={item.kind}
+      mark={<ItemMark item={item} slot={slot} />}
+    >
       {editing ? (
         <WishForm
           fields={editing}
@@ -463,88 +490,85 @@ function Item({
           }
         />
       ) : (
-        <div className="flex gap-3">
-          <ItemPicture link={item.link} preview={item.preview} />
-          <div className="min-w-0 flex-1">
-            <p className="font-serif text-xl">
-              {item.name} <UnreadLabel unread={item.unread} />
-            </p>
-            <ItemHearts item={item} view={view} />
-            <ItemNote note={item.note} />
-            <ItemLink link={item.link} preview={item.preview} />
-            {!view.readOnly && (
-              <Actions>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={write.busy}
-                  onClick={() =>
-                    void write
-                      .run(() =>
-                        callApi(receiving ? 'receiveWish' : 'giveWish', {
-                          params: { wishId: item.id },
-                          body: { requestId: wallId },
-                        }),
+        <div>
+          <p className="font-serif text-xl">
+            {item.name} <UnreadLabel unread={item.unread} />
+          </p>
+          <ItemHearts item={item} view={view} />
+          <ItemNote note={item.note} />
+          <ItemLink link={item.link} preview={item.preview} />
+          {!view.readOnly && (
+            <Actions>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={write.busy}
+                onClick={() =>
+                  void write
+                    .run(() =>
+                      callApi(receiving ? 'receiveWish' : 'giveWish', {
+                        params: { wishId: item.id },
+                        body: { requestId: wallId },
+                      }),
+                    )
+                    .then((ok) => ok && renewWall())
+                }
+              >
+                {receiving ? '收到了' : '送出了'}
+              </Button>
+              {mine && (
+                <>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setEditing({
+                        name: item.name,
+                        link: item.link ?? '',
+                        note: item.note ?? '',
+                        want: item.want,
+                      })
+                    }
+                  >
+                    编辑
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={write.busy}
+                    onClick={() =>
+                      void partnerWroteIn(item.thread, view.partner.id).then(
+                        (wrote) =>
+                          window.confirm(
+                            `删除${noun}"${item.name}"？${wrote ? THREAD_GOES_NOTE : ''}${COPY_STAYS_NOTE}`,
+                          ) &&
+                          void write
+                            .run(() =>
+                              callApi('deleteWish', {
+                                params: { wishId: item.id },
+                                body: { requestId: deleteId },
+                              }),
+                            )
+                            .then((ok) => ok && renewDelete()),
                       )
-                      .then((ok) => ok && renewWall())
-                  }
-                >
-                  {receiving ? '收到了' : '送出了'}
-                </Button>
-                {mine && (
-                  <>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() =>
-                        setEditing({
-                          name: item.name,
-                          link: item.link ?? '',
-                          note: item.note ?? '',
-                          want: item.want,
-                        })
-                      }
-                    >
-                      编辑
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={write.busy}
-                      onClick={() =>
-                        void partnerWroteIn(item.thread, view.partner.id).then(
-                          (wrote) =>
-                            window.confirm(
-                              `删除${noun}"${item.name}"？${wrote ? THREAD_GOES_NOTE : ''}${COPY_STAYS_NOTE}`,
-                            ) &&
-                            void write
-                              .run(() =>
-                                callApi('deleteWish', {
-                                  params: { wishId: item.id },
-                                  body: { requestId: deleteId },
-                                }),
-                              )
-                              .then((ok) => ok && renewDelete()),
-                        )
-                      }
-                    >
-                      删除
-                    </Button>
-                  </>
-                )}
-              </Actions>
-            )}
-            <WishThread
-              me={view.me.id}
-              wishId={item.id}
-              thread={item.thread}
-              readOnly={view.readOnly}
-              report={report}
-            />
-          </div>
+                    }
+                  >
+                    删除
+                  </Button>
+                </>
+              )}
+            </Actions>
+          )}
+          <WishThread
+            me={view.me.id}
+            wishId={item.id}
+            thread={item.thread}
+            readOnly={view.readOnly}
+            report={report}
+          />
         </div>
       )}
       <Refusal text={write.error} />
@@ -651,7 +675,7 @@ function WallGift({
   const occasion = occasionText(gift, occasions);
   const linked = gift.anniversary && occasions.some((o) => o.id === gift.anniversary!.id);
   return (
-    <Record type="gift" record={gift} report={report} className="gift">
+    <Record type="gift" record={gift} report={report} className="gift" mark={<GiftMark />}>
       <p className="font-serif text-xl">
         {gift.name} <UnreadLabel unread={gift.unread} />
       </p>
@@ -1124,7 +1148,7 @@ function ItemList({
   items: Wish[];
   empty: string;
   action: ReactNode;
-  /** The author's ink for the thin edge on its left; unknown leaves it plain. */
+  /** The author's slot: the ink of the title's dot and of each item's mark (D9). */
   slot: number | undefined;
   /** Out of sight on a phone while the other segment shows; both show on a wide screen. */
   hidden: boolean;
@@ -1132,22 +1156,23 @@ function ItemList({
   report: (t: SeenTarget) => void;
 }) {
   return (
-    <section
-      aria-label={title}
-      className={cn(
-        'min-w-0 border-l-2 pl-4',
-        slot === 1 ? 'border-author-1' : slot === 2 ? 'border-author-2' : 'border-line',
-        hidden && 'hidden md:block',
-      )}
-    >
+    <section aria-label={title} className={cn('min-w-0', hidden && 'hidden md:block')}>
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
-        <h2 className="font-serif text-lg">{title}</h2>
+        <h2 className="flex items-center gap-2 font-serif text-lg">
+          {slot && (
+            <span
+              aria-hidden="true"
+              className={cn('size-2 rounded-full', slot === 1 ? 'bg-author-1' : 'bg-author-2')}
+            />
+          )}
+          {title}
+        </h2>
         {action}
       </div>
       {items.length ? (
         <ul>
           {items.map((item) => (
-            <Item key={item.id} item={item} view={view} report={report} />
+            <Item key={item.id} item={item} slot={slot} view={view} report={report} />
           ))}
         </ul>
       ) : (
