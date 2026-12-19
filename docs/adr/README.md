@@ -51,7 +51,7 @@
 | [block-markers-always-hidden](./2026-12-07-block-markers-always-hidden.md) | 写作时块级格式的标记始终隐藏（Typora 式），行内格式仍只在光标处露出 | 已实现 | 领域 | 6/6 已完成 |
 | [phone-toolbar-on-demand](./2026-12-07-phone-toolbar-on-demand.md) | 手机格式工具栏默认收起成一个按钮，只在键盘弹起时出现 | 已实现 | 领域 | 3/4 部分 |
 | [home-anniversary-countdown](./2026-12-09-home-anniversary-countdown.md) | 首页大字倒数最近的纪念日并列出 60 天内的其余纪念日，任一边到了那天就算当天，窗台随之摆小物件，偶尔有小动物来访 | 已实现 | 领域 | 10/10 已完成 |
-| [gift-ideas](./2026-12-18-gift-ideas.md) | 想送 TA 的东西记成一张两人都看得见的清单，与心愿单按礼物流向并排；去掉悄悄准备与私密记录 | 已采纳 | 领域 | 10/11 部分 |
+| [gift-ideas](./2026-12-18-gift-ideas.md) | 想送 TA 的东西记成一张两人都看得见的清单，与心愿单按礼物流向并排；去掉悄悄准备与私密记录 | 已实现 | 领域 | 11/11 已完成 |
 | [google-doc-change-by-modified-time](./2026-12-18-google-doc-change-by-modified-time.md) | Doc 是否在 Google 被改过由 Drive 的修改时间判断，不再比存下的修订号；写入仍只在刚读到的修订上进行 | 已实现 | 备份 | 3/3 已完成 |
 | [wish-threads](./2026-12-18-wish-threads.md) | 心愿下面可以留言，两人用日记的协同内核一起写、各改各的字，收到后留言随礼物进礼物墙只读 | 已实现 | 领域 | 10/10 已完成 |
 <!-- adr-index:end -->
