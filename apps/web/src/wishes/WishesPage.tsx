@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ChevronDown, Gift as GiftIcon, Plus } from 'lucide-react';
 import type { GiftOccasion } from '@between-pages/contracts';
@@ -298,7 +298,9 @@ const receiverOf = (item: Wish, view: WishesView) =>
  */
 function ItemHearts({ item, view }: { item: Wish; view: WishesView }) {
   const write = useWrite();
-  const [requestId, renew] = useRequestId();
+  // A tap whose answer never came keeps its request ID to send the same hearts again; other
+  // hearts are another request, which the server would refuse under that ID.
+  const unanswered = useRef<{ requestId: string; want: Wish['want'] } | null>(null);
   if (item.kind === 'wish')
     return item.want !== null ? (
       <p className="mt-1 text-sm">
@@ -330,7 +332,10 @@ function ItemHearts({ item, view }: { item: Wish; view: WishesView }) {
       <Hearts
         value={item.want}
         disabled={write.busy}
-        onChange={(want) =>
+        onChange={(want) => {
+          const requestId =
+            unanswered.current?.want === want ? unanswered.current.requestId : crypto.randomUUID();
+          unanswered.current = { requestId, want };
           void write
             .run(() =>
               callApi('setIdeaWant', {
@@ -338,8 +343,10 @@ function ItemHearts({ item, view }: { item: Wish; view: WishesView }) {
                 body: { requestId, want },
               }),
             )
-            .then((ok) => ok && renew())
-        }
+            .then((ok) => {
+              if (ok) unanswered.current = null;
+            });
+        }}
       />
       <Refusal text={write.error} />
     </div>
@@ -459,7 +466,7 @@ function Item({
       record={item}
       report={report}
       className={item.kind}
-      mark={<ItemMark item={item} slot={slot} />}
+      mark={<ItemMark key={item.preview?.image} item={item} slot={slot} />}
     >
       {editing ? (
         <WishForm
@@ -575,6 +582,8 @@ function Item({
     </Record>
   );
 }
+
+const BACK_TO_LIST_NOTE = '它会带着留言回到原来的清单上。';
 
 const cardClass =
   'mt-3 border-l-2 border-warm pl-4 font-serif leading-relaxed whitespace-pre-wrap text-ink';
@@ -792,20 +801,18 @@ function WallGift({
                     size="sm"
                     disabled={write.busy}
                     onClick={() =>
-                      void partnerWroteIn(gift.thread, view.partner.id).then(
-                        (wrote) =>
-                          window.confirm(
-                            `从礼物墙删除"${gift.name}"？${wrote ? THREAD_GOES_NOTE : ''}${COPY_STAYS_NOTE}`,
-                          ) &&
-                          void write
-                            .run(() =>
-                              callApi('deleteGift', {
-                                params: { giftId: gift.id },
-                                body: { requestId: deleteId },
-                              }),
-                            )
-                            .then((ok) => ok && renewDelete()),
-                      )
+                      // A gift off a list goes back to it with its thread (gift-ideas D3).
+                      window.confirm(
+                        `从礼物墙删除"${gift.name}"？${gift.wishId ? BACK_TO_LIST_NOTE : ''}${COPY_STAYS_NOTE}`,
+                      ) &&
+                      void write
+                        .run(() =>
+                          callApi('deleteGift', {
+                            params: { giftId: gift.id },
+                            body: { requestId: deleteId },
+                          }),
+                        )
+                        .then((ok) => ok && renewDelete())
                     }
                   >
                     删除
@@ -1270,7 +1277,8 @@ export function WishesPage() {
   // (D9), and stays there as it is read: only the person or the unread jump moves it.
   const resting = (flow: Flow): Side =>
     newIn(lists[flow].ideas).length && !newIn(lists[flow].wishes).length ? 'ideas' : 'wishes';
-  if (chosen.toThem === null || chosen.toMe === null)
+  // Settled on the fresh answer: a cached view shown first may not hold what is new yet.
+  if ((chosen.toThem === null || chosen.toMe === null) && !wishes.isFetching)
     setChosen({ toThem: chosen.toThem ?? resting('toThem'), toMe: chosen.toMe ?? resting('toMe') });
   const sideOf = (flow: Flow): Side => chosen[flow] ?? resting(flow);
   const placeOf = (id: string): { tab: Tab; side?: Side } | null => {
