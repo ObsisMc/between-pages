@@ -1,14 +1,11 @@
 import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { documents, giftCards, gifts, users, wishThreads, wishes } from '../db/schema.ts';
-import { visibleTo } from './space-records.ts';
 import { insertSpaceDocument, lockSpaceDocument, type Tx } from './store.ts';
 import { registerSpaceCopy } from './together.ts';
 
-// SQL for wishes, gifts and cards (wishes-and-gifts ADR). Every read a caller's answer is
-// built from filters private rows through `visibleTo` (space-records D9). The two lookups
-// that do not, `preparingFor` and `preparingForAny`, decide what a wisher's action does to
-// the giver's private gift and are never returned to the wisher.
+// SQL for wishes, gift ideas, gifts and cards (wishes-and-gifts ADR, gift-ideas ADR). Both
+// people read the same rows: nothing is private (gift-ideas D6).
 
 export type WishRow = typeof wishes.$inferSelect;
 export type GiftRow = typeof gifts.$inferSelect;
@@ -32,7 +29,7 @@ export class WishQueries {
     this.tx = tx;
   }
 
-  /** Wishes still on either list: not deleted, not yet received. */
+  /** Wishes and ideas still on a list: not deleted, not yet on the gift wall. */
   listedWishes(spaceId: string): Promise<WishRow[]> {
     return this.tx
       .select()
@@ -41,32 +38,16 @@ export class WishQueries {
       .orderBy(sql`${wishes.want} desc nulls last`, desc(wishes.createdAt));
   }
 
-  /** The viewer's own gifts in preparation. */
-  preparing(viewer: string, spaceId: string): Promise<GiftRow[]> {
-    return this.tx
-      .select()
-      .from(gifts)
-      .where(
-        and(
-          eq(gifts.spaceId, spaceId),
-          eq(gifts.status, 'preparing'),
-          alive(gifts),
-          visibleTo(gifts.privateTo, viewer),
-        ),
-      )
-      .orderBy(desc(gifts.createdAt));
-  }
-
-  /** The gift wall (D5): every revealed gift, newest date first. */
+  /** The gift wall (D5): every gift, newest date first. */
   wall(spaceId: string): Promise<GiftRow[]> {
     return this.tx
       .select()
       .from(gifts)
-      .where(and(eq(gifts.spaceId, spaceId), eq(gifts.status, 'revealed'), alive(gifts)))
+      .where(and(eq(gifts.spaceId, spaceId), alive(gifts)))
       .orderBy(desc(gifts.giftDate), desc(gifts.revealedAt));
   }
 
-  /** Revealed gifts given for one anniversary (anniversaries D5), newest date first. */
+  /** Gifts given for one anniversary (anniversaries D5), newest date first. */
   forAnniversary(spaceId: string, anniversaryId: string): Promise<GiftRow[]> {
     return this.tx
       .select()
@@ -74,7 +55,6 @@ export class WishQueries {
       .where(
         and(
           eq(gifts.spaceId, spaceId),
-          eq(gifts.status, 'revealed'),
           eq(gifts.occasionAnniversaryId, anniversaryId),
           alive(gifts),
         ),
@@ -82,18 +62,12 @@ export class WishQueries {
       .orderBy(desc(gifts.giftDate));
   }
 
-  cards(viewer: string, giftIds: readonly string[]): Promise<CardRow[]> {
+  cards(giftIds: readonly string[]): Promise<CardRow[]> {
     if (!giftIds.length) return Promise.resolve([]);
     return this.tx
       .select()
       .from(giftCards)
-      .where(
-        and(
-          inArray(giftCards.giftId, [...giftIds]),
-          alive(giftCards),
-          visibleTo(giftCards.privateTo, viewer),
-        ),
-      );
+      .where(and(inArray(giftCards.giftId, [...giftIds]), alive(giftCards)));
   }
 
   async wish(spaceId: string, id: string): Promise<WishRow | null> {
@@ -104,27 +78,28 @@ export class WishQueries {
     return row ?? null;
   }
 
-  async gift(viewer: string, spaceId: string, id: string): Promise<GiftRow | null> {
+  async gift(spaceId: string, id: string): Promise<GiftRow | null> {
     const [row] = await this.tx
       .select()
       .from(gifts)
-      .where(and(eq(gifts.spaceId, spaceId), eq(gifts.id, id), visibleTo(gifts.privateTo, viewer)));
+      .where(and(eq(gifts.spaceId, spaceId), eq(gifts.id, id)));
     return row ?? null;
   }
 
-  /** The gift a wish became on the wall, for answering "收到了" on a wish already received. */
-  async revealedFor(spaceId: string, wishId: string): Promise<GiftRow | null> {
+  /**
+   * The gift a wish or idea is on the wall as, for answering "收到了" or "送出了" on one
+   * already there (gift-ideas D3); one deleted from the wall put the item back (D3).
+   */
+  async giftOf(spaceId: string, wishId: string): Promise<GiftRow | null> {
     const [row] = await this.tx
       .select()
       .from(gifts)
-      .where(
-        and(eq(gifts.spaceId, spaceId), eq(gifts.wishId, wishId), eq(gifts.status, 'revealed')),
-      );
+      .where(and(eq(gifts.spaceId, spaceId), eq(gifts.wishId, wishId), alive(gifts)));
     return row ?? null;
   }
 
   /** Names of deleted records for deletion notes, keyed by ID. */
-  async names(viewer: string, wishIds: string[], giftIds: string[]): Promise<Map<string, string>> {
+  async names(wishIds: string[], giftIds: string[]): Promise<Map<string, string>> {
     const rows = [
       ...(wishIds.length
         ? await this.tx
@@ -136,7 +111,7 @@ export class WishQueries {
         ? await this.tx
             .select({ id: gifts.id, name: gifts.name })
             .from(gifts)
-            .where(and(inArray(gifts.id, giftIds), visibleTo(gifts.privateTo, viewer)))
+            .where(inArray(gifts.id, giftIds))
         : []),
     ];
     return new Map(rows.map((r) => [r.id, r.name]));
@@ -203,7 +178,7 @@ export class WishQueries {
       .where(inArray(users.id, [...ids]));
   }
 
-  /** A person's local zone, for the wall date of a reveal (D5); null if never reported. */
+  /** A person's local zone, for a gift's wall date (gift-ideas D5); null if never reported. */
   async timezoneOf(userId: string): Promise<string | null> {
     const [row] = await this.tx
       .select({ timezone: users.timezone })
@@ -227,28 +202,11 @@ export class WishWrites extends WishQueries {
     return row ?? null;
   }
 
-  async lockGift(viewer: string, spaceId: string, id: string): Promise<GiftRow | null> {
+  async lockGift(spaceId: string, id: string): Promise<GiftRow | null> {
     const [row] = await this.tx
       .select()
       .from(gifts)
-      .where(
-        and(
-          eq(gifts.spaceId, spaceId),
-          eq(gifts.id, id),
-          alive(gifts),
-          visibleTo(gifts.privateTo, viewer),
-        ),
-      )
-      .for('update');
-    return row ?? null;
-  }
-
-  /** The gift being prepared for a wish, whoever prepares it; for the wisher's actions only. */
-  async preparingFor(wishId: string): Promise<GiftRow | null> {
-    const [row] = await this.tx
-      .select()
-      .from(gifts)
-      .where(and(eq(gifts.wishId, wishId), eq(gifts.status, 'preparing'), alive(gifts)))
+      .where(and(eq(gifts.spaceId, spaceId), eq(gifts.id, id), alive(gifts)))
       .for('update');
     return row ?? null;
   }
@@ -352,9 +310,8 @@ export function createPreviewStore(db: Db) {
     },
 
     /**
-     * Writes the preview back, and in the same transaction queues the record's Google copy
-     * with the record's own `private_to`: the preview's title and site are in the Doc
-     * (google-copy-beyond-diaries D1, 技术设计).
+     * Writes the preview back, and in the same transaction queues the record's Google copy:
+     * the preview's title and site are in the Doc (google-copy-beyond-diaries D1, 技术设计).
      */
     async save(item: PendingLink, preview: Preview | null, at: Date): Promise<void> {
       const table = item.table === 'wish' ? wishes : gifts;
@@ -368,13 +325,12 @@ export function createPreviewStore(db: Db) {
             previewReadAt: at,
           })
           .where(and(eq(table.id, item.id), eq(table.link, item.link), isNull(table.previewReadAt)))
-          .returning({ spaceId: table.spaceId, privateTo: table.privateTo });
+          .returning({ spaceId: table.spaceId });
         if (saved)
           await registerSpaceCopy(tx, {
             spaceId: saved.spaceId,
             recordType: item.table,
             recordId: item.id,
-            privateTo: saved.privateTo,
           });
       });
     },

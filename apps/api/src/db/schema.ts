@@ -28,6 +28,7 @@ import {
   SharedPageActionKind,
   SpaceRecordType,
   WishActionKind,
+  WishKind,
   WishThreadActionKind,
   type DateSelection,
 } from '@between-pages/contracts';
@@ -669,9 +670,9 @@ export const backupEvents = pgTable(
 // The space's records that changed since the worker last looked (google-copy-beyond-diaries,
 // 技术设计): written in the transaction of each change by space-records, the page commit,
 // bindings and the link-preview write-back. A null record type means every `Together` Doc of
-// the space (unbinding, rebinding). `private_to` is copied from the write: a private change
-// queues work only for that person (D3). No foreign keys: the writers hold the period FOR
-// SHARE or a document lock, and a key check would lock rows relationship flows lock first.
+// the space (unbinding, rebinding). Every row queues work for both members: nothing is
+// private (gift-ideas D6). No foreign keys: the writers hold the period FOR SHARE or a
+// document lock, and a key check would lock rows relationship flows lock first.
 export const spaceCopyOutbox = pgTable(
   'space_copy_outbox',
   {
@@ -679,7 +680,6 @@ export const spaceCopyOutbox = pgTable(
     spaceId: uuid('space_id').notNull(),
     recordType: text('record_type'),
     recordId: uuid('record_id'),
-    privateTo: uuid('private_to'),
     status: text('status', { enum: ['pending', 'done'] })
       .notNull()
       .default('pending'),
@@ -786,8 +786,6 @@ export const spaceChanges = pgTable(
     recordId: uuid('record_id').notNull(),
     kind: text('kind', { enum: ['create', 'edit', 'delete'] }).notNull(),
     actorId: uuid('actor_id').notNull(),
-    /** Set while the record is private to this user (D9); the row never changes after. */
-    privateTo: uuid('private_to'),
     committedAt: timestamp('committed_at', { withTimezone: true }).notNull().defaultNow(),
     /** A creation is sent once: the same request ID returns the record it made (D4). */
     requestId: uuid('request_id'),
@@ -817,7 +815,6 @@ export const spaceActions = pgTable(
     recordId: uuid('record_id').notNull(),
     kind: text('kind').notNull(),
     actorId: uuid('actor_id').notNull(),
-    privateTo: uuid('private_to'),
     committedAt: timestamp('committed_at', { withTimezone: true }).notNull().defaultNow(),
     requestId: uuid('request_id').notNull(),
     requestDigest: text('request_digest').notNull(),
@@ -854,14 +851,13 @@ export const spaceReads = pgTable(
   ],
 );
 
-// Columns every space record carries (space-records 数据与模块). `private_to` is set while
-// the record exists only for that user (D9); `revision` counts the author's edits (D3).
+// Columns every space record carries (space-records 数据与模块); `revision` counts the
+// author's edits (D3). No record is private to one of the two (gift-ideas D6).
 const spaceRecordColumns = () => ({
   id: uuid('id').primaryKey(),
   spaceId: uuid('space_id').notNull(),
   authorId: uuid('author_id').notNull(),
   createdPeriodId: uuid('created_period_id').notNull(),
-  privateTo: uuid('private_to'),
   revision: integer('revision').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -900,16 +896,22 @@ export const sharedPages = pgTable(
   ],
 );
 
-// Wishes (wishes-and-gifts D1). `received_*` is the current state of the wisher's "收到了"
-// (D4): the wish has then left the list for the gift wall.
+// Wishes (wishes-and-gifts D1) and gift ideas (gift-ideas D1), told apart by `kind`: a wish's
+// author receives it, an idea's author gives it. `want` is the author's on a wish and the
+// receiver's on an idea, `want_set_*` the current state of the receiver's "set_want" (D2).
+// `received_*` is when and by whom it left its list for the gift wall, by "收到了" or
+// "送出了" (gift-ideas D3).
 export const wishes = pgTable(
   'wishes',
   {
     ...spaceRecordColumns(),
+    kind: text('kind').$type<(typeof WishKind.options)[number]>().notNull().default('wish'),
     name: text('name').notNull(),
     link: text('link'),
     note: text('note'),
     want: smallint('want'),
+    wantSetBy: uuid('want_set_by'),
+    wantSetAt: timestamp('want_set_at', { withTimezone: true }),
     ...previewColumns(),
     receivedAt: timestamp('received_at', { withTimezone: true }),
     receivedBy: uuid('received_by'),
@@ -920,14 +922,18 @@ export const wishes = pgTable(
       .on(t.createdAt)
       .where(sql`${t.link} is not null and ${t.previewReadAt} is null`),
     check('wishes_want', sql`${t.want} between 1 and 5`),
-    check('wishes_not_private', sql`${t.privateTo} is null`),
+    check('wishes_kind', sql`${t.kind} in (${sql.raw(quoted(WishKind.options))})`),
+    check(
+      'wishes_want_set',
+      sql`num_nulls(${t.wantSetBy}, ${t.wantSetAt}) in (0, 2) and (${t.kind} = 'idea' or ${t.wantSetBy} is null)`,
+    ),
     check('wishes_deleted', deletionCheck(t)),
     check('wishes_received', sql`num_nulls(${t.receivedAt}, ${t.receivedBy}) in (0, 2)`),
   ],
 );
 
-// Gifts (D2, D4, D5): private to the giver while `preparing`, on the gift wall once
-// `revealed`. At most one gift in preparation per wish (invariant 3).
+// Gifts on the gift wall (D5, gift-ideas D3, D4). `revealed_*` is who put it there and when;
+// `status` is always `revealed` once nothing is prepared in private (gift-ideas D6).
 export const gifts = pgTable(
   'gifts',
   {
@@ -938,7 +944,7 @@ export const gifts = pgTable(
     name: text('name').notNull(),
     link: text('link'),
     ...previewColumns(),
-    status: text('status', { enum: ['preparing', 'revealed'] }).notNull(),
+    status: text('status', { enum: ['revealed'] }).notNull(),
     revealedAt: timestamp('revealed_at', { withTimezone: true }),
     revealedBy: uuid('revealed_by'),
     giftDate: date('gift_date'),
@@ -953,20 +959,12 @@ export const gifts = pgTable(
   },
   (t) => [
     index('gifts_space').on(t.spaceId),
-    uniqueIndex('gifts_preparing_wish')
-      .on(t.wishId)
-      .where(sql`${t.status} = 'preparing' and ${t.deletedAt} is null`),
     index('gifts_preview_pending')
       .on(t.createdAt)
       .where(sql`${t.link} is not null and ${t.previewReadAt} is null`),
     check(
       'gifts_status',
-      sql`case ${t.status}
-        when 'preparing' then ${t.privateTo} is not distinct from ${t.giverId}
-          and num_nonnulls(${t.revealedAt}, ${t.revealedBy}, ${t.giftDate}) = 0
-        when 'revealed' then ${t.privateTo} is null
-          and num_nulls(${t.revealedAt}, ${t.revealedBy}, ${t.giftDate}) = 0
-        else false end`,
+      sql`${t.status} = 'revealed' and num_nulls(${t.revealedAt}, ${t.revealedBy}, ${t.giftDate}) = 0`,
     ),
     check('gifts_parties', sql`${t.giverId} <> ${t.receiverId}`),
     check('gifts_occasion', sql`${t.occasion} in (${sql.raw(quoted(GiftOccasion.options))})`),
@@ -997,8 +995,8 @@ export const giftCards = pgTable(
 );
 
 // The thread under a wish (wish-threads D1, D8): both write it, on its own document, as a
-// shared page. Made the first time either of the two opens it; never private, never deleted
-// on its own, only with its wish or the gift the wish became (D6).
+// shared page. Made the first time either of the two opens it; never deleted on its own,
+// only with its wish or the gift the wish became (D6).
 export const wishThreads = pgTable(
   'wish_threads',
   {
@@ -1013,7 +1011,6 @@ export const wishThreads = pgTable(
   (t) => [
     unique('wish_threads_wish').on(t.wishId),
     index('wish_threads_space').on(t.spaceId),
-    check('wish_threads_not_private', sql`${t.privateTo} is null`),
     check('wish_threads_deleted', deletionCheck(t)),
   ],
 );
@@ -1059,7 +1056,6 @@ export const anniversaries = pgTable(
           < make_date(coalesce(${t.year}, 2000), ${t.month}, 1) + interval '1 month'`,
     ),
     check('anniversaries_count', sql`not ${t.showCount} or ${t.year} is not null`),
-    check('anniversaries_not_private', sql`${t.privateTo} is null`),
     check('anniversaries_date_set', sql`num_nulls(${t.dateSetBy}, ${t.dateSetAt}) in (0, 2)`),
     check('anniversaries_count_set', sql`num_nulls(${t.countSetBy}, ${t.countSetAt}) in (0, 2)`),
     check('anniversaries_deleted', deletionCheck(t)),

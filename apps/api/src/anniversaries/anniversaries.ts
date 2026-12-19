@@ -348,7 +348,7 @@ export function createAnniversaryService(records: SpaceRecords, reminders: Remin
               showCount: input.kind === 'together',
             }),
           );
-          await ctx.changed(ref(row.id), 'create', null, request);
+          await ctx.changed(ref(row.id), 'create', request);
           return answer(ctx, row.id, zone, now);
         },
         (ctx, hit) => answer(ctx, hit.recordId, zone, now),
@@ -380,7 +380,7 @@ export function createAnniversaryService(records: SpaceRecords, reminders: Remin
             updatedAt: now,
           }),
         );
-        await ctx.changed(ref(row.id), 'edit', null);
+        await ctx.changed(ref(row.id), 'edit');
         return answer(ctx, row.id, zone, now);
       });
     },
@@ -401,7 +401,7 @@ export function createAnniversaryService(records: SpaceRecords, reminders: Remin
           if (!row) throw new Refused('NOT_FOUND');
           authorOnly(caller, row);
           await w.update(row.id, { deletedAt: new Date(), deletedBy: caller });
-          await ctx.changed(ref(row.id), 'delete', null, request);
+          await ctx.changed(ref(row.id), 'delete', request);
           return true as const;
         },
         async () => true as const,
@@ -445,7 +445,7 @@ export function createAnniversaryService(records: SpaceRecords, reminders: Remin
               countSetAt: now,
             });
           }
-          await ctx.acted(ref(row.id), set.kind, null, request);
+          await ctx.acted(ref(row.id), set.kind, request);
           return answer(ctx, row.id, zone, now);
         },
         (ctx) => answer(ctx, id, zone, now),

@@ -2552,6 +2552,13 @@
           "anniversary"
         ]
       },
+      "WishKindInput": {
+        "type": "string",
+        "enum": [
+          "wish",
+          "idea"
+        ]
+      },
       "GiftOccasionInput": {
         "type": "string",
         "enum": [
@@ -2678,6 +2685,19 @@
               }
             ]
           },
+          "kind": {
+            "$ref": "#/components/schemas/WishKindInput"
+          },
+          "wantSet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StampInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "preview": {
             "$ref": "#/components/schemas/LinkPreviewInput"
           },
@@ -2746,6 +2766,8 @@
           "link",
           "note",
           "want",
+          "kind",
+          "wantSet",
           "preview",
           "revision",
           "createdAt",
@@ -3138,6 +3160,18 @@
               "$ref": "#/components/schemas/WishInput"
             }
           },
+          "ideasMine": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WishInput"
+            }
+          },
+          "ideasTheirs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WishInput"
+            }
+          },
           "preparing": {
             "type": "array",
             "items": {
@@ -3169,6 +3203,8 @@
           "readOnly",
           "mine",
           "theirs",
+          "ideasMine",
+          "ideasTheirs",
           "preparing",
           "wall",
           "notes",
@@ -3182,6 +3218,9 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WishKindInput"
           },
           "name": {
             "type": "string",
@@ -3291,6 +3330,33 @@
         ],
         "additionalProperties": false
       },
+      "SetWantRequestInput": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "want"
+        ],
+        "additionalProperties": false
+      },
       "ActionRequestInput": {
         "type": "object",
         "properties": {
@@ -3305,7 +3371,7 @@
         ],
         "additionalProperties": false
       },
-      "PrepareGiftRequestInput": {
+      "RecordGiftRequestInput": {
         "type": "object",
         "properties": {
           "requestId": {
@@ -3313,16 +3379,11 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "wishId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              {
-                "type": "null"
-              }
+          "direction": {
+            "type": "string",
+            "enum": [
+              "given",
+              "received"
             ]
           },
           "name": {
@@ -3341,11 +3402,50 @@
                 "type": "null"
               }
             ]
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occasion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GiftOccasionInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anniversaryId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "requestId",
-          "wishId"
+          "direction",
+          "name",
+          "link",
+          "date",
+          "occasion",
+          "anniversaryId"
         ],
         "additionalProperties": false
       },
@@ -7179,6 +7279,13 @@
         ],
         "additionalProperties": false
       },
+      "WishKind": {
+        "type": "string",
+        "enum": [
+          "wish",
+          "idea"
+        ]
+      },
       "GiftOccasion": {
         "type": "string",
         "enum": [
@@ -7307,6 +7414,19 @@
               }
             ]
           },
+          "kind": {
+            "$ref": "#/components/schemas/WishKind"
+          },
+          "wantSet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Stamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "preview": {
             "$ref": "#/components/schemas/LinkPreview"
           },
@@ -7375,6 +7495,8 @@
           "link",
           "note",
           "want",
+          "kind",
+          "wantSet",
           "preview",
           "revision",
           "createdAt",
@@ -7773,6 +7895,18 @@
               "$ref": "#/components/schemas/Wish"
             }
           },
+          "ideasMine": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Wish"
+            }
+          },
+          "ideasTheirs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Wish"
+            }
+          },
           "preparing": {
             "type": "array",
             "items": {
@@ -7804,6 +7938,8 @@
           "readOnly",
           "mine",
           "theirs",
+          "ideasMine",
+          "ideasTheirs",
           "preparing",
           "wall",
           "notes",
@@ -7818,6 +7954,9 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WishKind"
           },
           "name": {
             "type": "string",
@@ -7927,6 +8066,33 @@
         ],
         "additionalProperties": false
       },
+      "SetWantRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "want"
+        ],
+        "additionalProperties": false
+      },
       "ActionRequest": {
         "type": "object",
         "properties": {
@@ -7941,7 +8107,7 @@
         ],
         "additionalProperties": false
       },
-      "PrepareGiftRequest": {
+      "RecordGiftRequest": {
         "type": "object",
         "properties": {
           "requestId": {
@@ -7949,16 +8115,11 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "wishId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              {
-                "type": "null"
-              }
+          "direction": {
+            "type": "string",
+            "enum": [
+              "given",
+              "received"
             ]
           },
           "name": {
@@ -7977,11 +8138,50 @@
                 "type": "null"
               }
             ]
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occasion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GiftOccasion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anniversaryId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "requestId",
-          "wishId"
+          "direction",
+          "name",
+          "link",
+          "date",
+          "occasion",
+          "anniversaryId"
         ],
         "additionalProperties": false
       },
@@ -10719,7 +10919,7 @@
     },
     "/api/wishes": {
       "get": {
-        "summary": "Both wish lists, the caller's own gifts in preparation, the gift wall and deletion notes.",
+        "summary": "Both wish lists, both lists of gift ideas, the gift wall and deletion notes.",
         "responses": {
           "200": {
             "description": "Default Response",
@@ -10744,7 +10944,7 @@
         }
       },
       "post": {
-        "summary": "Add a wish of the caller.",
+        "summary": "Add a wish of the caller, or an idea of a gift for the partner.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10781,7 +10981,7 @@
     },
     "/api/wishes/{wishId}": {
       "put": {
-        "summary": "Change one of the caller's wishes, from the revision it was loaded at.",
+        "summary": "Change one of the caller's wishes or gift ideas, from the revision it was loaded at; an idea's hearts stay the receiver's.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10830,7 +11030,7 @@
     },
     "/api/wishes/{wishId}/delete": {
       "post": {
-        "summary": "Delete one of the caller's wishes.",
+        "summary": "Delete one of the caller's wishes or gift ideas.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10969,7 +11169,7 @@
     },
     "/api/wishes/{wishId}/received": {
       "post": {
-        "summary": "\"收到了\" on one of the caller's wishes: it moves to the gift wall as a gift from the partner.",
+        "summary": "\"收到了\" on one of the caller's wishes or on the partner's gift idea for the caller: it moves to the gift wall as a gift from the partner.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11016,15 +11216,113 @@
         }
       }
     },
-    "/api/gifts": {
+    "/api/wishes/{wishId}/given": {
       "post": {
-        "summary": "Start preparing a gift, for a wish of the partner or as a surprise; only the caller sees it until it is revealed.",
+        "summary": "\"送出了\" on a wish of the partner or on one of the caller's gift ideas: it moves to the gift wall as a gift from the caller.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PrepareGiftRequestInput"
+                "$ref": "#/components/schemas/ActionRequestInput"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "wishId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiveWishResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wishes/{wishId}/want": {
+      "post": {
+        "summary": "Set or clear the hearts on the partner's gift idea for the caller.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetWantRequestInput"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "wishId",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gifts/record": {
+      "post": {
+        "summary": "Record a gift off every list on the gift wall, given by the caller or received from the partner.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordGiftRequestInput"
               }
             }
           }
@@ -11104,7 +11402,7 @@
     },
     "/api/gifts/{giftId}/delete": {
       "post": {
-        "summary": "Delete a gift the caller created; for one in preparation, stop preparing it.",
+        "summary": "Delete a gift the caller put on the gift wall.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11134,55 +11432,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeletedResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/gifts/{giftId}/reveal": {
-      "post": {
-        "summary": "Reveal a gift the caller is preparing: it and its card reach the partner and the gift wall.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ActionRequestInput"
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            },
-            "in": "path",
-            "name": "giftId",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GiftResponse"
                 }
               }
             }

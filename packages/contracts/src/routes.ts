@@ -60,11 +60,12 @@ import {
   GiftParams,
   GiftResponse,
   OpenWishThreadResponse,
-  PrepareGiftRequest,
+  RecordGiftRequest,
   ReceiveWishResponse,
   SaveCardRequest,
   SetGiftDateRequest,
   SetGiftOccasionRequest,
+  SetWantRequest,
   WishParams,
   WishResponse,
   WishThreadParams,
@@ -536,15 +537,14 @@ export const routes = {
   wishes: {
     method: 'GET',
     path: '/api/wishes',
-    summary:
-      "Both wish lists, the caller's own gifts in preparation, the gift wall and deletion notes.",
+    summary: 'Both wish lists, both lists of gift ideas, the gift wall and deletion notes.',
     access: 'user',
     response: WishesResponse,
   },
   createWish: {
     method: 'POST',
     path: '/api/wishes',
-    summary: 'Add a wish of the caller.',
+    summary: 'Add a wish of the caller, or an idea of a gift for the partner.',
     access: 'user',
     body: CreateWishRequest,
     response: WishResponse,
@@ -552,7 +552,8 @@ export const routes = {
   editWish: {
     method: 'PUT',
     path: '/api/wishes/:wishId',
-    summary: "Change one of the caller's wishes, from the revision it was loaded at.",
+    summary:
+      "Change one of the caller's wishes or gift ideas, from the revision it was loaded at; an idea's hearts stay the receiver's.",
     access: 'user',
     params: WishParams,
     body: EditWishRequest,
@@ -561,7 +562,7 @@ export const routes = {
   deleteWish: {
     method: 'POST',
     path: '/api/wishes/:wishId/delete',
-    summary: "Delete one of the caller's wishes.",
+    summary: "Delete one of the caller's wishes or gift ideas.",
     access: 'user',
     params: WishParams,
     body: ActionRequest,
@@ -590,19 +591,38 @@ export const routes = {
     method: 'POST',
     path: '/api/wishes/:wishId/received',
     summary:
-      '"收到了" on one of the caller\'s wishes: it moves to the gift wall as a gift from the partner.',
+      '"收到了" on one of the caller\'s wishes or on the partner\'s gift idea for the caller: it moves to the gift wall as a gift from the partner.',
     access: 'user',
     params: WishParams,
     body: ActionRequest,
     response: ReceiveWishResponse,
   },
-  prepareGift: {
+  setIdeaWant: {
     method: 'POST',
-    path: '/api/gifts',
-    summary:
-      'Start preparing a gift, for a wish of the partner or as a surprise; only the caller sees it until it is revealed.',
+    path: '/api/wishes/:wishId/want',
+    summary: "Set or clear the hearts on the partner's gift idea for the caller.",
     access: 'user',
-    body: PrepareGiftRequest,
+    params: WishParams,
+    body: SetWantRequest,
+    response: WishResponse,
+  },
+  giveWish: {
+    method: 'POST',
+    path: '/api/wishes/:wishId/given',
+    summary:
+      '"送出了" on a wish of the partner or on one of the caller\'s gift ideas: it moves to the gift wall as a gift from the caller.',
+    access: 'user',
+    params: WishParams,
+    body: ActionRequest,
+    response: ReceiveWishResponse,
+  },
+  recordGift: {
+    method: 'POST',
+    path: '/api/gifts/record',
+    summary:
+      'Record a gift off every list on the gift wall, given by the caller or received from the partner.',
+    access: 'user',
+    body: RecordGiftRequest,
     response: GiftResponse,
   },
   editGift: {
@@ -617,21 +637,11 @@ export const routes = {
   deleteGift: {
     method: 'POST',
     path: '/api/gifts/:giftId/delete',
-    summary: 'Delete a gift the caller created; for one in preparation, stop preparing it.',
+    summary: 'Delete a gift the caller put on the gift wall.',
     access: 'user',
     params: GiftParams,
     body: ActionRequest,
     response: DeletedResponse,
-  },
-  revealGift: {
-    method: 'POST',
-    path: '/api/gifts/:giftId/reveal',
-    summary:
-      'Reveal a gift the caller is preparing: it and its card reach the partner and the gift wall.',
-    access: 'user',
-    params: GiftParams,
-    body: ActionRequest,
-    response: GiftResponse,
   },
   saveGiftCard: {
     method: 'PUT',

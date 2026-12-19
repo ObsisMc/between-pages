@@ -1,8 +1,14 @@
-import confetti from 'canvas-confetti';
+import canvasConfetti from 'canvas-confetti';
 
 // Paper-toned confetti, the only use of canvas-confetti (home-anniversary-countdown D7, D11).
 // Played on this device only, and not at all for anyone who asked the system for less motion
 // (invariant 10): each call checks that itself, so no caller can forget.
+
+// Drawn on the page's own thread. The library's default draws in a worker on an offscreen
+// canvas, and WebKit then held a navigation away from a page mid-burst for seconds (about
+// 3 s on a dev machine, past 20 s in CI), as when "看看 TA 的心愿" is tapped under the day's
+// confetti.
+const confetti = canvasConfetti.create(undefined, { resize: true, useWorker: false });
 
 const COLORS = ['#f39a6b', '#f7ae55', '#f6b2c0', '#8fb4a8', '#f7e6b4', '#e9975e'];
 

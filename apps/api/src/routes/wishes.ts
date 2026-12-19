@@ -4,9 +4,10 @@ import type { WishService } from '../wishes/wishes.ts';
 import type { ContractRequest } from './contract.ts';
 import { answer, userOf } from './space-records.ts';
 
-// Wishes and gifts (wishes-and-gifts ADR). Run after requireUser; the author and actor are
-// always the session's user. A gift's occasion may be an anniversary, which the
-// anniversaries service checks and names before the wish service stores it (D4).
+// Wishes, gift ideas and gifts (wishes-and-gifts ADR, gift-ideas ADR). Run after
+// requireUser; the author and actor are always the session's user. A gift's occasion may be
+// an anniversary, which the anniversaries service checks and names before the wish service
+// stores it (anniversaries D4).
 export function wishHandlers(services: { wishes: WishService; anniversaries: AnniversaryService }) {
   const { wishes, anniversaries } = services;
 
@@ -31,15 +32,27 @@ export function wishHandlers(services: { wishes: WishService; anniversaries: Ann
       return answer(reply, deleted === true ? { deleted } : deleted);
     },
     async receiveWish(request: ContractRequest<'receiveWish'>, reply: FastifyReply) {
+      const { wishId } = request.params;
       return answer(
         reply,
-        await wishes.receiveWish(
-          userOf(request),
-          request.params.wishId,
-          request.body.requestId,
-          new Date(),
-        ),
+        await wishes.toWall(userOf(request), 'receive', wishId, request.body.requestId, new Date()),
       );
+    },
+    async giveWish(request: ContractRequest<'giveWish'>, reply: FastifyReply) {
+      const { wishId } = request.params;
+      return answer(
+        reply,
+        await wishes.toWall(userOf(request), 'give', wishId, request.body.requestId, new Date()),
+      );
+    },
+    async setIdeaWant(request: ContractRequest<'setIdeaWant'>, reply: FastifyReply) {
+      const wish = await wishes.setIdeaWant(
+        userOf(request),
+        request.params.wishId,
+        request.body,
+        new Date(),
+      );
+      return answer(reply, typeof wish === 'string' ? wish : { wish });
     },
     async openWishThread(request: ContractRequest<'openWishThread'>, reply: FastifyReply) {
       const thread = await wishes.openThread(userOf(request), request.params.wishId);
@@ -54,8 +67,13 @@ export function wishHandlers(services: { wishes: WishService; anniversaries: Ann
         bindings: [...view.bindings].map(([clientId, userId]) => ({ clientId, userId })),
       });
     },
-    async prepareGift(request: ContractRequest<'prepareGift'>, reply: FastifyReply) {
-      const gift = await wishes.prepareGift(userOf(request), request.body);
+    async recordGift(request: ContractRequest<'recordGift'>, reply: FastifyReply) {
+      const caller = userOf(request);
+      const { anniversaryId, ...body } = request.body;
+      const anniversary =
+        anniversaryId === null ? null : await anniversaries.occasion(caller, anniversaryId);
+      if (anniversary === 'NOT_FOUND') return answer(reply, anniversary);
+      const gift = await wishes.recordGift(caller, { ...body, anniversary }, new Date());
       return answer(reply, typeof gift === 'string' ? gift : { gift });
     },
     async editGift(request: ContractRequest<'editGift'>, reply: FastifyReply) {
@@ -69,15 +87,6 @@ export function wishHandlers(services: { wishes: WishService; anniversaries: Ann
         request.body.requestId,
       );
       return answer(reply, deleted === true ? { deleted } : deleted);
-    },
-    async revealGift(request: ContractRequest<'revealGift'>, reply: FastifyReply) {
-      const gift = await wishes.revealGift(
-        userOf(request),
-        request.params.giftId,
-        request.body.requestId,
-        new Date(),
-      );
-      return answer(reply, typeof gift === 'string' ? gift : { gift });
     },
     async saveGiftCard(request: ContractRequest<'saveGiftCard'>, reply: FastifyReply) {
       const gift = await wishes.saveCard(userOf(request), request.params.giftId, request.body);

@@ -38,8 +38,7 @@ const BATCH = 200;
 
 /**
  * Registers that a record of the space changed, in the caller's transaction (技术设计).
- * `recordType` null means every `Together` Doc of the space. `privateTo` is the write's own:
- * a private change is queued only for that person (D3).
+ * `recordType` null means every `Together` Doc of the space; both members get the work.
  */
 export async function registerSpaceCopy(
   tx: Tx,
@@ -47,7 +46,6 @@ export async function registerSpaceCopy(
     spaceId: string;
     recordType: string | null;
     recordId: string | null;
-    privateTo: string | null;
   },
 ): Promise<void> {
   await tx.insert(spaceCopyOutbox).values(row);
@@ -87,8 +85,8 @@ export function createTogetherStore(db: Db) {
 
   return {
     /**
-     * Turns pending space outbox rows into items of work (技术设计 "worker 的转换步骤"): a
-     * shared row for each member with a connection, a private one only for `private_to`.
+     * Turns pending space outbox rows into items of work (技术设计 "worker 的转换步骤") for
+     * each member with a connection.
      * A summary becomes due two minutes after its latest change, at the latest ten after the
      * first of its batch; a page at once (it then waits for its history point). `onlyFor`
      * takes only the rows of these people's spaces ("现在备份"). Returns how many it took.
@@ -103,7 +101,7 @@ export function createTogetherStore(db: Db) {
       const at = now.toISOString();
       const result = await db.execute(sql`
         with picked as (
-          select o.id, o.space_id, o.record_type, o.record_id, o.private_to
+          select o.id, o.space_id, o.record_type, o.record_id
           from space_copy_outbox o
           where o.status = 'pending' ${only}
           order by o.created_at
@@ -113,7 +111,6 @@ export function createTogetherStore(db: Db) {
           select p.*, m.user_id from picked p
           join spaces s on s.id = p.space_id
           cross join lateral (values (s.user_low), (s.user_high)) m(user_id)
-          where p.private_to is null or p.private_to = m.user_id
         ), items as (
           select m.user_id, i.item from members m
           cross join lateral unnest(case m.record_type

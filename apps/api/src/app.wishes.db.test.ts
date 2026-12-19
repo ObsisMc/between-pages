@@ -8,8 +8,8 @@ import { createDb, type Database } from './db/client.ts';
 import { query, testDatabaseUrl } from '../test/db.ts';
 import { testSessions } from '../test/diary.ts';
 
-// Space records (space-records ADR) and wishes and gifts (wishes-and-gifts ADR) through the
-// real router and real PostgreSQL.
+// Space records (space-records ADR), wishes and gifts (wishes-and-gifts ADR) and gift ideas
+// (gift-ideas ADR) through the real router and real PostgreSQL.
 
 const ORIGIN = 'http://localhost:5173';
 const sessions = testSessions();
@@ -60,20 +60,37 @@ const createWish = async (who: Person, input: object = wishInput) =>
   ok(await send(who, 'POST', routes.createWish.path, { requestId: randomUUID(), ...input }), (v) =>
     routes.createWish.response.parse(v),
   ).wish;
-const prepare = async (who: Person, body: object) =>
-  ok(await send(who, 'POST', routes.prepareGift.path, { requestId: randomUUID(), ...body }), (v) =>
-    routes.prepareGift.response.parse(v),
-  ).gift;
+const ideaInput = { kind: 'idea', name: '拍立得相纸', link: null, note: '她说过想拍', want: null };
+const createIdea = (who: Person, input: object = {}) => createWish(who, { ...ideaInput, ...input });
 const writeCard = (
   who: Person,
   giftId: string,
   text: string,
   expectedRevision: number | null = null,
 ) => send(who, 'PUT', path(routes.saveGiftCard.path, giftId), { expectedRevision, text });
-const reveal = (who: Person, giftId: string, requestId = randomUUID()) =>
-  send(who, 'POST', path(routes.revealGift.path, giftId), { requestId });
 const receive = (who: Person, wishId: string, requestId = randomUUID()) =>
   send(who, 'POST', path(routes.receiveWish.path, wishId), { requestId });
+const give = (who: Person, wishId: string, requestId = randomUUID()) =>
+  send(who, 'POST', path(routes.giveWish.path, wishId), { requestId });
+const setWant = (who: Person, wishId: string, want: number | null) =>
+  send(who, 'POST', path(routes.setIdeaWant.path, wishId), { requestId: randomUUID(), want });
+const giftIdOf = (res: Parameters<typeof ok>[0]) =>
+  ok(res, (v) => routes.receiveWish.response.parse(v)).giftId;
+const recordGift = (who: Person, body: object) =>
+  send(who, 'POST', routes.recordGift.path, {
+    requestId: randomUUID(),
+    direction: 'given',
+    name: '一束花',
+    link: null,
+    date: null,
+    occasion: null,
+    anniversaryId: null,
+    ...body,
+  });
+const deleteGift = (who: Person, giftId: string) =>
+  send(who, 'POST', path(routes.deleteGift.path, giftId), { requestId: randomUUID() });
+/** Today in a zone, as the server dates a gift (gift-ideas D5). */
+const todayIn = (timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone }).format();
 const seen = (who: Person, records: { type: string; id: string; mark: number }[]) =>
   send(who, 'POST', routes.reportSeen.path, { records });
 
@@ -177,167 +194,233 @@ describe.runIf(testDatabaseUrl)('space records and wishes', () => {
     expect(codeOf(other)).toBe('VALIDATION_FAILED');
   });
 
-  it('[adr:wishes-and-gifts#2] [adr:space-records#11] the wisher’s answers are the same whether or not someone is preparing', async () => {
+  it('[adr:gift-ideas#1] [adr:gift-ideas#8] an idea is seen by both on its own list; only its author changes or deletes it', async () => {
     const { a, b } = await pair();
     const wish = await createWish(a);
-    const surpriseWish = await createWish(a, { ...wishInput, name: '耳机' });
-    // A has seen the list, so later differences can only come from B's preparation.
-    const before = await view(a);
-    const beforeUnread = (await get(a, routes.spaceUnread.path)).body;
-
-    const gift = await prepare(b, { wishId: wish.id });
-    expect(gift).toMatchObject({
-      status: 'preparing',
-      giverId: b.id,
-      receiverId: a.id,
-      wishId: wish.id,
-    });
-    expect((await writeCard(b, gift.id, '生日快乐')).statusCode).toBe(200);
-    await prepare(b, { wishId: null, name: '一本书' });
-    expect((await view(b)).theirs.find((w) => w.id === wish.id)!.preparingGiftId).toBe(gift.id);
-
-    expect((await get(a, routes.wishes.path)).body).toBe(JSON.stringify(before));
-    expect((await get(a, routes.spaceUnread.path)).body).toBe(beforeUnread);
-
-    // Deleting and receiving answer as they would with nobody preparing.
-    const deletedPrepared = await send(a, 'POST', path(routes.deleteWish.path, surpriseWish.id), {
-      requestId: randomUUID(),
-    });
-    const plain = await createWish(a, { ...wishInput, name: '杯子' });
-    const deletedPlain = await send(a, 'POST', path(routes.deleteWish.path, plain.id), {
-      requestId: randomUUID(),
-    });
-    expect([deletedPrepared.statusCode, deletedPrepared.body]).toEqual([
-      deletedPlain.statusCode,
-      deletedPlain.body,
-    ]);
-    const received = await receive(a, wish.id);
-    const other = await createWish(a, { ...wishInput, name: '袜子' });
-    const receivedPlain = await receive(a, other.id);
-    expect(received.statusCode).toBe(receivedPlain.statusCode);
-    expect(Object.keys(received.json() as object)).toEqual(
-      Object.keys(receivedPlain.json() as object),
-    );
-  });
-
-  it('[adr:wishes-and-gifts#3] a wish gets one gift in preparation and a gift is revealed once', async () => {
-    const { a, b } = await pair();
-    const wish = await createWish(a);
-    const [one, two] = await Promise.all([
-      prepare(b, { wishId: wish.id }),
-      prepare(b, { wishId: wish.id }),
-    ]);
-    expect(one.id).toBe(two.id);
-    expect((await view(b)).preparing).toHaveLength(1);
-
-    const [byGiver, byWisher] = await Promise.all([reveal(b, one.id), receive(a, wish.id)]);
-    expect([byGiver.statusCode, byWisher.statusCode].sort()).toEqual([200, 200].sort());
-    const wall = (await view(a)).wall;
-    expect(wall).toHaveLength(1);
-    expect(wall[0]).toMatchObject({ id: one.id, status: 'revealed' });
-    const reveals = await query<{ n: number }>(
-      "select count(*)::int as n from space_actions where record_id = $1 and kind = 'reveal'",
-      [one.id],
-    );
-    expect(reveals[0]!.n).toBe(1);
-    // Revealed for good: revealing again changes nothing.
-    expect(
-      ok(await reveal(b, one.id), (v) => routes.revealGift.response.parse(v)).gift.revealed,
-    ).toEqual(wall[0]!.revealed);
-  });
-
-  it('[adr:wishes-and-gifts#3] "收到了" after the gift was revealed answers that gift and reveals nothing', async () => {
-    const { a, b } = await pair();
-    const wish = await createWish(a);
-    const gift = await prepare(b, { wishId: wish.id });
-    // The order the concurrent case loses to: the giver's reveal commits first.
-    expect((await reveal(b, gift.id)).statusCode).toBe(200);
-    const [revealed] = (await view(a)).wall;
-
-    for (let again = 0; again < 2; again++) {
-      const got = ok(await receive(a, wish.id), (v) => routes.receiveWish.response.parse(v));
-      expect(got.giftId).toBe(gift.id);
-    }
-    expect((await view(a)).wall).toEqual([revealed]);
-    expect(revealed!.revealed!.by).toBe(b.id);
-    const actions = await query<{ n: number }>(
-      "select count(*)::int as n from space_actions where record_id = any($1) and kind in ('receive', 'reveal')",
-      [[wish.id, gift.id]],
-    );
-    expect(actions[0]!.n).toBe(1);
-
-    // Only the wisher may ask, and a gift since deleted is not answered.
-    expect(codeOf(await receive(b, wish.id))).toBe('NOT_FOUND');
-    const deleted = await send(b, 'POST', path(routes.deleteGift.path, gift.id), {
-      requestId: randomUUID(),
-    });
-    expect(deleted.statusCode).toBe(200);
-    expect(codeOf(await receive(a, wish.id))).toBe('NOT_FOUND');
-  });
-
-  it('[adr:wishes-and-gifts#3] "揭晓" after "收到了" answers the gift as it is and changes nothing', async () => {
-    const { a, b } = await pair();
-    const wish = await createWish(a);
-    const gift = await prepare(b, { wishId: wish.id });
-    // The other order the concurrent case can take: the wisher's "收到了" commits first.
-    const got = ok(await receive(a, wish.id), (v) => routes.receiveWish.response.parse(v));
-    expect(got.giftId).toBe(gift.id);
-    const [revealed] = (await view(a)).wall;
-    expect(revealed!.revealed!.by).toBe(a.id);
-
-    const late = ok(await reveal(b, gift.id), (v) => routes.revealGift.response.parse(v));
-    expect(late.gift.revealed).toEqual(revealed!.revealed);
-    expect((await view(a)).wall).toEqual([revealed]);
-    const actions = await query<{ kind: string; n: number }>(
-      "select kind, count(*)::int as n from space_actions where record_id = any($1) and kind in ('receive', 'reveal') group by kind order by kind",
-      [[wish.id, gift.id]],
-    );
-    expect(actions).toEqual([
-      { kind: 'receive', n: 1 },
-      { kind: 'reveal', n: 1 },
-    ]);
-  });
-
-  it('[adr:wishes-and-gifts#4] [adr:wishes-and-gifts#5] the three ways to reveal, and who sees the card', async () => {
-    const { a, b } = await pair();
-    // 1. The giver reveals a gift for a wish: it leaves the list, the card arrives with it.
-    const scarf = await createWish(a);
-    const forScarf = await prepare(b, { wishId: scarf.id });
-    await writeCard(b, forScarf.id, '冬天快乐');
-    expect(codeOf(await reveal(a, forScarf.id))).toBe('NOT_FOUND');
-    expect(
-      ok(await reveal(b, forScarf.id), (v) => routes.revealGift.response.parse(v)).gift.status,
-    ).toBe('revealed');
-    // 2. The wisher's "收到了" reveals what the partner was preparing.
-    const book = await createWish(a, { ...wishInput, name: '书' });
-    const forBook = await prepare(b, { wishId: book.id });
-    await writeCard(b, forBook.id, '慢慢读');
-    const got = ok(await receive(a, book.id), (v) => routes.receiveWish.response.parse(v));
-    expect(got.giftId).toBe(forBook.id);
-    // 3. "收到了" with nobody preparing: a gift from the partner, with no card yet.
-    const mug = await createWish(a, { ...wishInput, name: '杯子' });
-    const fromMug = ok(await receive(a, mug.id), (v) => routes.receiveWish.response.parse(v));
-    // A surprise off the list only its giver can reveal.
-    const surprise = await prepare(b, { wishId: null, name: '花' });
-    expect(codeOf(await reveal(a, surprise.id))).toBe('NOT_FOUND');
+    const idea = await createIdea(a);
+    expect(idea).toMatchObject({ kind: 'idea', authorId: a.id, want: null, wantSet: null });
+    expect(wish).toMatchObject({ kind: 'wish', wantSet: null, preparingGiftId: null });
 
     const mine = await view(a);
-    expect(mine.mine).toEqual([]);
-    const byId = new Map(mine.wall.map((g) => [g.id, g]));
-    expect(byId.get(forScarf.id)!.card!.text).toBe('冬天快乐');
-    expect(byId.get(forBook.id)!.card!.text).toBe('慢慢读');
-    expect(byId.get(fromMug.giftId)).toMatchObject({
+    expect([mine.mine, mine.ideasMine, mine.theirs, mine.ideasTheirs].map((l) => l.length)).toEqual(
+      [1, 1, 0, 0],
+    );
+    const theirs = await view(b);
+    expect(theirs.theirs.map((w) => w.id)).toEqual([wish.id]);
+    expect(theirs.ideasTheirs).toEqual([
+      expect.objectContaining({ id: idea.id, name: '拍立得相纸', unread: 'new' }),
+    ]);
+    expect(theirs.preparing).toEqual([]);
+    // [adr:gift-ideas#8] unread like a wish: the receiver's dot counts the new idea.
+    expect(await unreadOf(b)).toBe(2);
+
+    const edit = { expectedRevision: 1, name: '相纸', link: null, note: null, want: null };
+    expect(codeOf(await send(b, 'PUT', path(routes.editWish.path, idea.id), edit))).toBe(
+      'NOT_FOUND',
+    );
+    expect(
+      codeOf(
+        await send(b, 'POST', path(routes.deleteWish.path, idea.id), { requestId: randomUUID() }),
+      ),
+    ).toBe('NOT_FOUND');
+    const edited = ok(await send(a, 'PUT', path(routes.editWish.path, idea.id), edit), (v) =>
+      routes.editWish.response.parse(v),
+    ).wish;
+    expect(edited).toMatchObject({ kind: 'idea', name: '相纸', revision: 2 });
+    expect((await view(b)).ideasTheirs[0]).toMatchObject({ name: '相纸', unread: 'new' });
+    const removed = await send(a, 'POST', path(routes.deleteWish.path, idea.id), {
+      requestId: randomUUID(),
+    });
+    expect(removed.statusCode).toBe(200);
+    expect((await view(b)).ideasTheirs).toEqual([]);
+  });
+
+  it('[adr:gift-ideas#2] only the receiver sets an idea’s hearts, each an action; its author’s edits leave them', async () => {
+    const { a, b } = await pair();
+    // An idea's author sends no hearts, on creating or editing.
+    const hearted = await send(a, 'POST', routes.createWish.path, {
+      requestId: randomUUID(),
+      ...ideaInput,
+      want: 3,
+    });
+    expect(codeOf(hearted)).toBe('VALIDATION_FAILED');
+    const idea = await createIdea(a);
+    const wish = await createWish(a);
+    expect(codeOf(await setWant(a, idea.id, 3))).toBe('NOT_FOUND');
+    expect(codeOf(await setWant(b, wish.id, 3))).toBe('NOT_FOUND');
+
+    const set = ok(await setWant(b, idea.id, 3), (v) => routes.setIdeaWant.response.parse(v)).wish;
+    expect(set).toMatchObject({ want: 3, wantSet: { by: b.id } });
+    // Unread for the idea's author as an action.
+    expect((await view(a)).ideasMine[0]).toMatchObject({ want: 3, unread: 'acted' });
+
+    const edit = { expectedRevision: 1, name: '相纸', link: null, note: null };
+    expect(
+      codeOf(await send(a, 'PUT', path(routes.editWish.path, idea.id), { ...edit, want: 5 })),
+    ).toBe('VALIDATION_FAILED');
+    const edited = ok(
+      await send(a, 'PUT', path(routes.editWish.path, idea.id), { ...edit, want: null }),
+      (v) => routes.editWish.response.parse(v),
+    ).wish;
+    expect(edited).toMatchObject({ name: '相纸', want: 3, wantSet: { by: b.id } });
+
+    expect((await setWant(b, idea.id, null)).statusCode).toBe(200);
+    expect((await view(a)).ideasMine[0]).toMatchObject({ want: null, wantSet: { by: b.id } });
+    const actions = await query<{ kind: string; actor_id: string }>(
+      'select kind, actor_id from space_actions where record_id = $1 order by seq',
+      [idea.id],
+    );
+    expect(actions).toEqual([
+      { kind: 'set_want', actor_id: b.id },
+      { kind: 'set_want', actor_id: b.id },
+    ]);
+  });
+
+  it('[adr:gift-ideas#3] [adr:wishes-and-gifts#4] "收到了" by the receiver or "送出了" by the giver: whichever comes first makes the one gift', async () => {
+    const { a, b } = await pair();
+    // Only the receiver receives and only the giver gives, for a wish and for an idea.
+    const wish = await createWish(a);
+    const idea = await createIdea(b, { name: '耳机' });
+    expect(codeOf(await receive(b, wish.id))).toBe('NOT_FOUND');
+    expect(codeOf(await give(a, wish.id))).toBe('NOT_FOUND');
+    expect(codeOf(await receive(b, idea.id))).toBe('NOT_FOUND');
+    expect(codeOf(await give(a, idea.id))).toBe('NOT_FOUND');
+
+    const [byGiver, byReceiver] = await Promise.all([give(b, wish.id), receive(a, wish.id)]);
+    const giftId = giftIdOf(byGiver);
+    expect(giftIdOf(byReceiver)).toBe(giftId);
+    // Sent again, or by the other side later: the same gift, nothing new.
+    expect(giftIdOf(await give(b, wish.id))).toBe(giftId);
+    const ideaGift = giftIdOf(await receive(a, idea.id));
+    expect(giftIdOf(await give(b, idea.id))).toBe(ideaGift);
+
+    const wall = (await view(a)).wall;
+    expect(wall.map((g) => g.id).sort()).toEqual([giftId, ideaGift].sort());
+    for (const gift of wall)
+      expect(gift).toMatchObject({ giverId: b.id, receiverId: a.id, status: 'revealed' });
+    const fromWish = wall.find((g) => g.id === giftId)!;
+    expect(fromWish.authorId).toBe(fromWish.revealed!.by);
+    expect(wall.find((g) => g.id === ideaGift)).toMatchObject({ authorId: a.id, name: '耳机' });
+    expect((await view(a)).mine).toEqual([]);
+    expect((await view(a)).ideasTheirs).toEqual([]);
+    const made = await query<{ n: number }>(
+      'select count(*)::int as n from gifts where wish_id = any($1)',
+      [[wish.id, idea.id]],
+    );
+    expect(made[0]!.n).toBe(2);
+    const actions = await query<{ n: number }>(
+      "select count(*)::int as n from space_actions where record_id = any($1) and kind in ('receive', 'give')",
+      [[wish.id, idea.id]],
+    );
+    expect(actions[0]!.n).toBe(2);
+  });
+
+  it('[adr:gift-ideas#3] a gift deleted from the wall puts its item back on the list, by whoever put it there', async () => {
+    const { a, b } = await pair();
+    // B gives A's wish, then takes the gift off the wall: A's wish is back, nothing lost.
+    const wish = await createWish(a);
+    const giftId = giftIdOf(await give(b, wish.id));
+    expect(codeOf(await deleteGift(a, giftId))).toBe('NOT_FOUND');
+    expect((await deleteGift(b, giftId)).statusCode).toBe(200);
+    const back = await view(a);
+    expect(back.wall).toEqual([]);
+    expect(back.mine).toEqual([expect.objectContaining({ id: wish.id, name: '灰色围巾' })]);
+    // On the list again it goes to the wall again, as a new gift.
+    const again = giftIdOf(await receive(a, wish.id));
+    expect(again).not.toBe(giftId);
+    expect((await view(b)).wall.map((g) => g.id)).toEqual([again]);
+  });
+
+  it('[adr:gift-ideas#4] [adr:wishes-and-gifts#5] either records a gift off the lists; the recorder is its author and only the giver writes its card', async () => {
+    const { a, b } = await pair();
+    const given = ok(await recordGift(a, { name: '一束花' }), (v) =>
+      routes.recordGift.response.parse(v),
+    ).gift;
+    expect(given).toMatchObject({ authorId: a.id, giverId: a.id, receiverId: b.id, wishId: null });
+    const received = ok(
+      await recordGift(a, { direction: 'received', name: '围巾', date: '2026-02-14' }),
+      (v) => routes.recordGift.response.parse(v),
+    ).gift;
+    expect(received).toMatchObject({
+      authorId: a.id,
       giverId: b.id,
       receiverId: a.id,
-      authorId: a.id,
-      card: null,
+      date: '2026-02-14',
+      revealed: { by: a.id },
     });
-    expect(byId.has(surprise.id)).toBe(false);
-    // The giver adds the card later; only the giver writes it.
-    expect(codeOf(await writeCard(a, fromMug.giftId, '我写的'))).toBe('NOT_FOUND');
-    expect((await writeCard(b, fromMug.giftId, '迟到的卡片')).statusCode).toBe(200);
-    const later = (await view(a)).wall.find((g) => g.id === fromMug.giftId)!;
-    expect(later.card).toMatchObject({ text: '迟到的卡片', unread: 'new' });
+    // The giver writes the card on a gift the receiver recorded; the receiver cannot.
+    expect(codeOf(await writeCard(a, received.id, '我写的'))).toBe('NOT_FOUND');
+    expect((await writeCard(b, received.id, '补一张卡片')).statusCode).toBe(200);
+    expect(codeOf(await writeCard(b, given.id, '不是我送的'))).toBe('NOT_FOUND');
+    const wall = (await view(a)).wall;
+    expect(wall.find((g) => g.id === received.id)!.card).toMatchObject({
+      text: '补一张卡片',
+      unread: 'new',
+    });
+    // Only the recorder deletes it.
+    expect(codeOf(await deleteGift(b, received.id))).toBe('NOT_FOUND');
+    // At most one occasion, and the same request ID answers the same gift.
+    expect(codeOf(await recordGift(a, { occasion: 'holiday', anniversaryId: randomUUID() }))).toBe(
+      'VALIDATION_FAILED',
+    );
+    const requestId = randomUUID();
+    const once = await recordGift(b, { requestId, occasion: 'meeting' });
+    expect((await recordGift(b, { requestId, occasion: 'meeting' })).json()).toEqual(once.json());
+  });
+
+  it('[adr:gift-ideas#5] a gift is dated the receiver’s local day, else the actor’s, else UTC', async () => {
+    const { a, b } = await pair();
+    // Fourteen hours ahead of UTC and eleven behind: never the same day.
+    await query(
+      `update users set timezone = 'Pacific/Kiritimati', timezone_updated_at = now() where id = $1`,
+      [a.id],
+    );
+    await query(
+      `update users set timezone = 'Pacific/Pago_Pago', timezone_updated_at = now() where id = $1`,
+      [b.id],
+    );
+    const wish = await createWish(a);
+    const giftId = giftIdOf(await give(b, wish.id));
+    const recorded = ok(await recordGift(a, {}), (v) => routes.recordGift.response.parse(v)).gift;
+    const wall = (await view(a)).wall;
+    expect(wall.find((g) => g.id === giftId)!.date).toBe(todayIn('Pacific/Kiritimati'));
+    expect(recorded.date).toBe(todayIn('Pacific/Pago_Pago'));
+    await query(`update users set timezone = null, timezone_updated_at = null where id = $1`, [
+      a.id,
+    ]);
+    // The receiver never reported a zone: the giver's, who put it on the wall.
+    const idea = await createIdea(b);
+    const ideaGift = giftIdOf(await give(b, idea.id));
+    expect((await view(a)).wall.find((g) => g.id === ideaGift)!.date).toBe(
+      todayIn('Pacific/Pago_Pago'),
+    );
+  });
+
+  it('[adr:gift-ideas#6] [adr:gift-ideas#10] [adr:wish-threads#5] nothing is private: no table keeps private_to, and the removed routes are gone', async () => {
+    const columns = await query<{ table_name: string }>(
+      "select table_name from information_schema.columns where column_name = 'private_to'",
+    );
+    expect(columns).toEqual([]);
+    const { a } = await pair();
+    const wish = await createWish(a);
+    // An app still open from before asks to prepare a surprise or reveal: there is no such route.
+    const surprise = await send(a, 'POST', '/api/gifts', {
+      requestId: randomUUID(),
+      wishId: null,
+      name: '花',
+      link: null,
+    });
+    expect([surprise.statusCode, codeOf(surprise)]).toEqual([404, 'NOT_FOUND']);
+    const prepared = await send(a, 'POST', '/api/gifts', {
+      requestId: randomUUID(),
+      wishId: wish.id,
+    });
+    expect(codeOf(prepared)).toBe('NOT_FOUND');
+    const revealed = await send(a, 'POST', `/api/gifts/${randomUUID()}/reveal`, {
+      requestId: randomUUID(),
+    });
+    expect(codeOf(revealed)).toBe('NOT_FOUND');
+    expect((await view(a)).wall).toEqual([]);
   });
 
   it('[adr:wishes-and-gifts#6] [adr:space-records#4] either person sets the wall date and occasion, each an action', async () => {
@@ -396,17 +479,18 @@ describe.runIf(testDatabaseUrl)('space records and wishes', () => {
     expect((await view(a)).wall[0]!.dateSet).toBeNull();
   });
 
-  it('[adr:wishes-and-gifts#9] [adr:space-records#1] [adr:space-records#6] unbound: both read, nobody writes, the giver still sees the surprise; rebinding restores it', async () => {
+  it('[adr:wishes-and-gifts#9] [adr:space-records#1] [adr:space-records#6] unbound: both read, nobody writes; rebinding restores it', async () => {
     const { a, b, binding } = await pair();
     const wish = await createWish(a);
-    const gift = await prepare(b, { wishId: null, name: '花' });
+    const idea = await createIdea(b);
     await unbind(a, binding);
 
     const archived = await view(a);
     expect(archived).toMatchObject({ readOnly: true });
     expect(archived.mine.map((w) => w.id)).toEqual([wish.id]);
-    expect((await view(b)).preparing.map((g) => g.id)).toEqual([gift.id]);
-    expect(codeOf(await reveal(b, gift.id))).toBe('SPACE_READ_ONLY');
+    expect(archived.ideasTheirs.map((w) => w.id)).toEqual([idea.id]);
+    expect(codeOf(await give(b, wish.id))).toBe('SPACE_READ_ONLY');
+    expect(codeOf(await setWant(a, idea.id, 2))).toBe('SPACE_READ_ONLY');
     expect(
       codeOf(
         await send(a, 'POST', routes.createWish.path, { requestId: randomUUID(), ...wishInput }),
@@ -417,13 +501,14 @@ describe.runIf(testDatabaseUrl)('space records and wishes', () => {
     const d = await person('D');
     await bind(c, d);
     expect((await view(c)).theirs).toEqual([]);
-    expect(codeOf(await reveal(c, gift.id))).toBe('NOT_FOUND');
+    expect(codeOf(await give(c, wish.id))).toBe('NOT_FOUND');
     expect(codeOf(await receive(c, wish.id))).toBe('NOT_FOUND');
+    expect(codeOf(await setWant(c, idea.id, 2))).toBe('NOT_FOUND');
 
     await bind(b, a);
     expect((await view(a)).readOnly).toBe(false);
-    expect((await reveal(b, gift.id)).statusCode).toBe(200);
-    expect((await view(a)).wall.map((g) => g.id)).toEqual([gift.id]);
+    const giftId = giftIdOf(await give(b, wish.id));
+    expect((await view(a)).wall.map((g) => g.id)).toEqual([giftId]);
   });
 
   it('[adr:space-records#5] a write and an unbinding wait for each other, so no write lands after the unbinding', async () => {
@@ -482,39 +567,34 @@ describe.runIf(testDatabaseUrl)('space records and wishes', () => {
 
   it('[adr:space-records#7] deleting a record the partner acted on leaves them a note; one they never touched does not', async () => {
     const { a, b } = await pair();
-    const prepared = await createWish(a);
-    const untouched = await createWish(a, { ...wishInput, name: '杯子' });
-    const gift = await prepare(b, { wishId: prepared.id });
-    await writeCard(b, gift.id, '给你');
-    for (const wish of [prepared, untouched])
-      await send(a, 'POST', path(routes.deleteWish.path, wish.id), { requestId: randomUUID() });
-
-    const giver = await view(b);
-    expect(giver.notes).toEqual([
+    const hearted = await createIdea(a);
+    const untouched = await createIdea(a, { name: '杯子' });
+    expect((await setWant(b, hearted.id, 4)).statusCode).toBe(200);
+    for (const idea of [hearted, untouched])
+      await send(a, 'POST', path(routes.deleteWish.path, idea.id), { requestId: randomUUID() });
+    expect((await view(b)).notes).toEqual([
       expect.objectContaining({
         type: 'wish',
-        id: prepared.id,
-        name: '灰色围巾',
-        acted: 'prepared',
+        id: hearted.id,
+        name: '拍立得相纸',
+        acted: 'acted',
         unread: 'acted',
       }),
     ]);
-    // The gift and its card stay, now a surprise off the list.
-    expect(giver.preparing).toEqual([expect.objectContaining({ id: gift.id, wishId: null })]);
-    expect(giver.preparing[0]!.card!.text).toBe('给你');
     expect((await view(a)).notes).toEqual([]);
 
     // A wall gift whose date the partner set, then deleted by its author.
-    const mug = await createWish(a, { ...wishInput, name: '杯子' });
-    const { giftId } = ok(await receive(a, mug.id), (v) => routes.receiveWish.response.parse(v));
+    const { giftId } = ok(await recordGift(a, { name: '杯子' }), (v) => ({
+      giftId: routes.recordGift.response.parse(v).gift.id,
+    }));
     await send(b, 'PUT', path(routes.setGiftDate.path, giftId), {
       requestId: randomUUID(),
       date: '2026-01-01',
     });
-    await send(a, 'POST', path(routes.deleteGift.path, giftId), { requestId: randomUUID() });
+    await deleteGift(a, giftId);
     expect((await view(b)).notes.map((n) => [n.type, n.acted])).toEqual([
       ['gift', 'acted'],
-      ['wish', 'prepared'],
+      ['wish', 'acted'],
     ]);
   });
 

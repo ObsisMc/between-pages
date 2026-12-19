@@ -51,8 +51,8 @@ const stored = async (who: Person) =>
     await query<{ display_name: string }>('select display_name from users where id = $1', [who.id])
   )[0]!.display_name;
 const copies = (spaceId: string) =>
-  query<{ record_type: string | null; private_to: string | null; xmin: string }>(
-    'select record_type, private_to, xmin::text from space_copy_outbox where space_id = $1 order by created_at',
+  query<{ record_type: string | null; xmin: string }>(
+    'select record_type, xmin::text from space_copy_outbox where space_id = $1 order by created_at',
     [spaceId],
   );
 
@@ -167,7 +167,7 @@ describe.runIf(testDatabaseUrl)('renaming', () => {
     const after = await copies(spaceId);
     expect(after).toHaveLength(before + 1);
     const [row] = after.slice(-1);
-    expect(row).toMatchObject({ record_type: null, private_to: null });
+    expect(row).toMatchObject({ record_type: null });
     const [user] = await query<{ xmin: string }>('select xmin::text from users where id = $1', [
       a.id,
     ]);

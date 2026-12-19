@@ -2,8 +2,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { documents, sharedPages, users } from '../db/schema.ts';
 import { insertSpaceDocument, lockSpaceDocument, type Tx } from './store.ts';
 
-// SQL for shared pages (shared-pages ADR). Pages have no private state, so no read needs
-// `visibleTo`. A write already holds the open period FOR SHARE and takes the document lock
+// SQL for shared pages (shared-pages ADR). A write already holds the open period FOR SHARE and takes the document lock
 // after it, the one lock order (D7), so a deletion and a commit are ordered by that lock.
 
 export type SharedPageRow = typeof sharedPages.$inferSelect;
@@ -15,7 +14,6 @@ const columns = {
   spaceId: sharedPages.spaceId,
   authorId: sharedPages.authorId,
   createdPeriodId: sharedPages.createdPeriodId,
-  privateTo: sharedPages.privateTo,
   revision: sharedPages.revision,
   createdAt: sharedPages.createdAt,
   updatedAt: sharedPages.updatedAt,

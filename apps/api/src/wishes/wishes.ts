@@ -6,7 +6,6 @@ import { isoDateIn } from '@between-pages/time';
 import {
   Refused,
   authorOnly,
-  derivedRequest,
   keyOf,
   requestDigest,
   type RecordRef,
@@ -27,13 +26,12 @@ import {
   type WishRow,
 } from '../store/wishes.ts';
 
-// Wishes and gifts (wishes-and-gifts ADR), written only through space-records. A gift in
-// preparation, its card and the giver's "我在准备" are private to the giver (D2, space-records
-// D9): the receiver's answers are built from rows `visibleTo` them, and the wisher's actions
-// on a wish under preparation answer exactly as they would without it (invariant 2).
+// Wishes, gift ideas and gifts (wishes-and-gifts ADR, gift-ideas ADR), written only through
+// space-records. A wish and an idea are both rows of `wishes`; `partiesOf` alone says who
+// receives and who gives one (gift-ideas D1). Nothing is private (gift-ideas D6).
 
 type Wish = ResponseOf<'createWish'>['wish'];
-type Gift = ResponseOf<'prepareGift'>['gift'];
+type Gift = ResponseOf<'recordGift'>['gift'];
 type Thread = ResponseOf<'openWishThread'>['thread'];
 
 /** Binary state, turned to the wire's base64 by the route (wish-threads D8). */
@@ -98,12 +96,21 @@ const copiedPreview = (row: WishRow) => ({
   previewReadAt: row.previewReadAt,
 });
 
-function wishBody(
-  row: WishRow,
-  unseen: Unseen,
-  preparingGiftId: string | null,
-  thread: Thread | null,
-): Wish {
+/**
+ * Who receives and who gives a wish or idea (gift-ideas D1): a wish's author receives it,
+ * an idea's author gives it; the other of the two is the other party.
+ */
+export function partiesOf(
+  row: Pick<WishRow, 'kind' | 'authorId'>,
+  pair: { caller: string; partnerId: string },
+): { receiverId: string; giverId: string } {
+  const other = row.authorId === pair.caller ? pair.partnerId : pair.caller;
+  return row.kind === 'wish'
+    ? { receiverId: row.authorId, giverId: other }
+    : { receiverId: other, giverId: row.authorId };
+}
+
+function wishBody(row: WishRow, unseen: Unseen, thread: Thread | null): Wish {
   return {
     id: row.id,
     authorId: row.authorId,
@@ -111,11 +118,13 @@ function wishBody(
     link: row.link,
     note: row.note,
     want: row.want,
+    kind: row.kind,
+    wantSet: stamp(row.wantSetBy, row.wantSetAt),
     preview: preview(row),
     revision: row.revision,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-    preparingGiftId,
+    preparingGiftId: null,
     thread,
     ...unseen,
   };
@@ -161,20 +170,14 @@ function giftBody(
   };
 }
 
-/**
- * Gifts as the caller sees them. A gift on the wall shows the thread of the wish it came
- * from (wish-threads D4); one in preparation shows none, the wish's own is on the list.
- */
+/** Gifts with their cards and the thread of the wish or idea they came from (wish-threads D4). */
 async function giftsOut(ctx: Present, rows: GiftRow[]): Promise<Gift[]> {
   const q = new WishQueries(ctx.tx);
-  const cards = await q.cards(
-    ctx.caller,
-    rows.map((g) => g.id),
-  );
+  const cards = await q.cards(rows.map((g) => g.id));
   const cardOf = new Map(cards.map((c) => [c.giftId, c]));
   const threads = await q.threads(
     ctx.spaceId,
-    rows.flatMap((g) => (g.status === 'revealed' && g.wishId ? [g.wishId] : [])),
+    rows.flatMap((g) => (g.wishId ? [g.wishId] : [])),
   );
   const threadOf = new Map(threads.map((t) => [t.wishId, t]));
   const unseen = await ctx.unseen([
@@ -183,7 +186,7 @@ async function giftsOut(ctx: Present, rows: GiftRow[]): Promise<Gift[]> {
     ...threads.map((t) => threadRef(t.id)),
   ]);
   return rows.map((g) => {
-    const thread = g.status === 'revealed' && g.wishId ? threadOf.get(g.wishId) : undefined;
+    const thread = g.wishId ? threadOf.get(g.wishId) : undefined;
     return giftBody(g, cardOf.get(g.id), thread ? threadBody(thread, unseen) : null, unseen);
   });
 }
@@ -194,17 +197,16 @@ async function wishOut(ctx: Present, row: WishRow): Promise<Wish> {
   return wishBody(
     row,
     unseen.get(keyOf(wishRef(row.id)))!,
-    null,
     thread ? threadBody(thread, unseen) : null,
   );
 }
 
 /**
- * A revealed gift's wall date (partner-local-dates D4): the receiver's local date, else the
- * revealer's, else UTC.
+ * A gift's default wall date (gift-ideas D5): the receiver's local date now, else that of
+ * the one who put it on the wall, else UTC.
  */
-const receiverDate = async (w: WishWrites, receiver: string, revealer: string, now: Date) =>
-  isoDateIn(now.getTime(), (await w.timezoneOf(receiver)) ?? (await w.timezoneOf(revealer)));
+const receiverDate = async (w: WishWrites, receiver: string, actor: string, now: Date) =>
+  isoDateIn(now.getTime(), (await w.timezoneOf(receiver)) ?? (await w.timezoneOf(actor)));
 
 const editedLink = (before: string | null, after: string | null) =>
   before === after ? {} : { link: after, ...unreadPreview };
@@ -212,31 +214,16 @@ const editedLink = (before: string | null, after: string | null) =>
 export function createWishService(records: SpaceRecords) {
   const writes = (ctx: WriteContext) => new WishWrites(ctx.tx);
 
-  /** Reveals a gift in preparation and its card in the caller's transaction (D4, space-records D9). */
-  async function reveal(ctx: WriteContext, gift: GiftRow, now: Date) {
-    const w = writes(ctx);
-    const revealed = await w.updateGift(gift.id, {
-      status: 'revealed',
-      privateTo: null,
-      revealedAt: now,
-      revealedBy: ctx.caller,
-      giftDate: await receiverDate(w, gift.receiverId, ctx.caller, now),
-    });
-    const card = await w.lockCard(gift.id);
-    if (card) await w.updateCard(card.id, { privateTo: null });
-    return revealed;
-  }
-
   /**
-   * Deletes a wish's thread with the wish or the gift it became (D6), under its document
-   * lock, last in the lock order (D8); who wrote in it gets a deletion note.
+   * Deletes a thread with its wish or idea (D6), under its document lock, last in the lock
+   * order (D8); who wrote in it gets a deletion note.
    */
   async function deleteThreadOf(ctx: WriteContext, wishId: string) {
     const w = writes(ctx);
     const thread = await w.lockThreadOf(wishId);
     if (!thread) return;
     await w.deleteThread(thread.id, ctx.caller);
-    await ctx.changed(threadRef(thread.id), 'delete', null);
+    await ctx.changed(threadRef(thread.id), 'delete');
   }
 
   const action = (route: string, input: unknown, requestId: string) => ({
@@ -254,9 +241,8 @@ export function createWishService(records: SpaceRecords) {
     async view(caller: string): Promise<ResponseOf<'wishes'> | 'NOT_FOUND'> {
       return records.read(caller, async (ctx) => {
         const q = new WishQueries(ctx.tx);
-        const [listed, preparing, wall, people] = await Promise.all([
+        const [listed, wall, people] = await Promise.all([
           q.listedWishes(ctx.spaceId),
-          q.preparing(caller, ctx.spaceId),
           q.wall(ctx.spaceId),
           q.people([caller, ctx.partnerId]),
         ]);
@@ -269,21 +255,18 @@ export function createWishService(records: SpaceRecords) {
           ...listed.map((w) => wishRef(w.id)),
           ...threads.map((t) => threadRef(t.id)),
         ]);
-        const preparingFor = new Map(
-          preparing.flatMap((g) => (g.wishId ? [[g.wishId, g.id] as const] : [])),
-        );
         const wishOf = (w: WishRow) => {
           const thread = threadOf.get(w.id);
           return wishBody(
             w,
             unseen.get(keyOf(wishRef(w.id)))!,
-            preparingFor.get(w.id) ?? null,
             thread ? threadBody(thread, unseen) : null,
           );
         };
+        const listOf = (kind: WishRow['kind'], mine: boolean) =>
+          listed.filter((w) => w.kind === kind && (w.authorId === caller) === mine).map(wishOf);
         const notes = await ctx.deletionNotes(['wish', 'gift']);
         const names = await q.names(
-          caller,
           notes.filter((n) => n.ref.type === 'wish').map((n) => n.ref.id),
           notes.filter((n) => n.ref.type === 'gift').map((n) => n.ref.id),
         );
@@ -297,16 +280,18 @@ export function createWishService(records: SpaceRecords) {
           me: person(caller),
           partner: person(ctx.partnerId),
           readOnly: ctx.readOnly,
-          mine: listed.filter((w) => w.authorId === caller).map(wishOf),
-          theirs: listed.filter((w) => w.authorId !== caller).map(wishOf),
-          preparing: await giftsOut(ctx, preparing),
+          mine: listOf('wish', true),
+          theirs: listOf('wish', false),
+          ideasMine: listOf('idea', true),
+          ideasTheirs: listOf('idea', false),
+          preparing: [],
           wall: await giftsOut(ctx, wall),
           notes: notes.sort(newestFirst).map((n) => ({
             type: n.ref.type as 'wish' | 'gift',
             id: n.ref.id,
             name: names.get(n.ref.id) ?? '',
             deleted: { by: n.deletedBy, at: n.deletedAt.toISOString() },
-            acted: n.acted.has('prepare') ? ('prepared' as const) : ('acted' as const),
+            acted: 'acted' as const,
             unread: n.unread ? ('acted' as const) : null,
             mark: n.mark,
           })),
@@ -337,17 +322,17 @@ export function createWishService(records: SpaceRecords) {
     },
 
     /**
-     * Every record holding something the caller has not seen (space-records D8): wishes,
-     * gifts in preparation and on the wall, their cards, the threads of both (wish-threads
-     * D5), and deletion notes.
+     * Every record holding something the caller has not seen (space-records D8): wishes and
+     * ideas, gifts on the wall, their cards, the threads of all of them (wish-threads D5),
+     * and deletion notes.
      */
     async unreadItems(caller: string): Promise<UnreadItem[] | 'NOT_FOUND'> {
       const view = await this.view(caller);
       if (view === 'NOT_FOUND') return view;
-      const gifts = [...view.preparing, ...view.wall];
+      const gifts = view.wall;
       const item = (type: string, r: { id: string; unread: Unseen['unread']; mark: number }) =>
         r.unread === null ? [] : [{ type, id: r.id, mark: r.mark, unread: r.unread }];
-      const wishes = [...view.mine, ...view.theirs];
+      const wishes = [...view.mine, ...view.theirs, ...view.ideasMine, ...view.ideasTheirs];
       const deleted = (type: string, n: { id: string; unread: unknown; mark: number }) =>
         n.unread === null ? [] : [{ type, id: n.id, mark: n.mark, unread: 'deleted' as const }];
       return [
@@ -475,12 +460,13 @@ export function createWishService(records: SpaceRecords) {
             spaceId: ctx.spaceId,
             authorId: caller,
             createdPeriodId: ctx.periodId,
+            kind: body.kind ?? 'wish',
             name: body.name,
             link: body.link,
             note: body.note || null,
             want: body.want,
           });
-          await ctx.changed(wishRef(row.id), 'create', null, request);
+          await ctx.changed(wishRef(row.id), 'create', request);
           return wishOut(ctx, row);
         },
         async (ctx, hit) => wishOut(ctx, (await writes(ctx).wish(ctx.spaceId, hit.recordId))!),
@@ -493,24 +479,23 @@ export function createWishService(records: SpaceRecords) {
         const wish = await w.lockWish(ctx.spaceId, wishId);
         if (!wish || wish.receivedAt) throw new Refused('NOT_FOUND');
         authorOnly(caller, wish);
+        // An idea's hearts are the receiver's: its author sends none and leaves them (gift-ideas D2).
+        if (wish.kind === 'idea' && body.want !== null) throw new Refused('VALIDATION_FAILED');
         if (wish.revision !== body.expectedRevision) throw new Refused('RECORD_STALE');
         const row = await w.updateWish(wish.id, {
           name: body.name,
           note: body.note || null,
-          want: body.want,
+          ...(wish.kind === 'wish' ? { want: body.want } : {}),
           ...editedLink(wish.link, body.link),
           revision: wish.revision + 1,
           updatedAt: new Date(),
         });
-        await ctx.changed(wishRef(wish.id), 'edit', null);
+        await ctx.changed(wishRef(wish.id), 'edit');
         return wishOut(ctx, row);
       });
     },
 
-    /**
-     * Deleting a wish someone is preparing for turns that gift into a surprise off the list,
-     * card kept (D2); the answer is the same either way.
-     */
+    /** Only its author deletes a wish or idea; its thread goes with it (wish-threads D6). */
     deleteWish(caller: string, wishId: string, requestId: string): Promise<true | Refusal> {
       const request = change('deleteWish', { wishId }, requestId);
       return records.write(
@@ -521,11 +506,8 @@ export function createWishService(records: SpaceRecords) {
           const wish = await w.lockWish(ctx.spaceId, wishId);
           if (!wish || wish.receivedAt) throw new Refused('NOT_FOUND');
           authorOnly(caller, wish);
-          const preparing = await w.preparingFor(wish.id);
-          if (preparing) await w.updateGift(preparing.id, { wishId: null });
-          const now = new Date();
-          await w.updateWish(wish.id, { deletedAt: now, deletedBy: caller });
-          await ctx.changed(wishRef(wish.id), 'delete', null, request);
+          await w.updateWish(wish.id, { deletedAt: new Date(), deletedBy: caller });
+          await ctx.changed(wishRef(wish.id), 'delete', request);
           await deleteThreadOf(ctx, wish.id);
           return true as const;
         },
@@ -534,18 +516,61 @@ export function createWishService(records: SpaceRecords) {
     },
 
     /**
-     * "收到了" (D4): the partner's gift in preparation is revealed with its card, or, if none,
-     * a gift from the partner goes on the wall. Either way the answer names a gift the
-     * caller had never seen. On a wish already received it answers that wish's gift and
-     * changes nothing: the giver's "揭晓" may have committed first (D4, 失败与恢复).
+     * The receiver's hearts on an idea of the partner (gift-ideas D2), an action: the
+     * current value on the idea, unread for its author. Only the receiver of an idea still
+     * on its list may; its author's edits never touch them.
      */
-    receiveWish(
+    setIdeaWant(
       caller: string,
+      wishId: string,
+      body: BodyOf<'setIdeaWant'>,
+      now: Date,
+    ): Promise<Wish | Refusal> {
+      const request = action('setIdeaWant', { wishId, want: body.want }, body.requestId);
+      return records.write(
+        caller,
+        request,
+        async (ctx) => {
+          const w = writes(ctx);
+          const idea = await w.lockWish(ctx.spaceId, wishId);
+          if (!idea || idea.receivedAt || idea.kind !== 'idea' || idea.authorId === caller)
+            throw new Refused('NOT_FOUND');
+          const row = await w.updateWish(idea.id, {
+            want: body.want,
+            wantSetBy: caller,
+            wantSetAt: now,
+          });
+          await ctx.acted(wishRef(idea.id), 'set_want', request);
+          return wishOut(ctx, row);
+        },
+        async (ctx) => {
+          const row = await writes(ctx).wish(ctx.spaceId, wishId);
+          if (!row || row.deletedAt) throw new Refused('NOT_FOUND');
+          return wishOut(ctx, row);
+        },
+      );
+    },
+
+    /**
+     * "收到了" by the receiver or "送出了" by the giver of a wish or idea (gift-ideas D3): under
+     * the row's lock it leaves its list for the wall as a gift from the giver to the
+     * receiver, made by the caller and dated the receiver's local day (D5). Whichever comes
+     * first wins; the other, or the same once more, answers the gift already made.
+     */
+    toWall(
+      caller: string,
+      side: 'receive' | 'give',
       wishId: string,
       requestId: string,
       now: Date,
     ): Promise<{ giftId: string } | Refusal> {
-      const request = action('receiveWish', { wishId }, requestId);
+      const route = side === 'receive' ? 'receiveWish' : 'giveWish';
+      const request = action(route, { wishId }, requestId);
+      const made = async (ctx: WriteContext) => {
+        const gift = await writes(ctx).giftOf(ctx.spaceId, wishId);
+        if (!gift) throw new Refused('NOT_FOUND');
+        return { giftId: gift.id };
+      };
       return records.write(
         caller,
         request,
@@ -553,96 +578,84 @@ export function createWishService(records: SpaceRecords) {
           const w = writes(ctx);
           const wish = await w.lockWish(ctx.spaceId, wishId);
           if (!wish) throw new Refused('NOT_FOUND');
-          authorOnly(caller, wish);
-          if (wish.receivedAt) {
-            const gift = await w.revealedFor(ctx.spaceId, wish.id);
-            if (!gift || gift.deletedAt) throw new Refused('NOT_FOUND');
-            return { giftId: gift.id };
-          }
+          const { receiverId, giverId } = partiesOf(wish, ctx);
+          if ((side === 'receive' ? receiverId : giverId) !== caller)
+            throw new Refused('NOT_FOUND');
+          if (wish.receivedAt) return made(ctx);
           await w.updateWish(wish.id, { receivedAt: now, receivedBy: caller });
-          await ctx.acted(wishRef(wish.id), 'receive', null, request);
-          const preparing = await w.preparingFor(wish.id);
+          await ctx.acted(wishRef(wish.id), side, request);
           // Last in the lock order: the thread's text stops here (wish-threads D3, D8).
           await w.lockThreadOf(wish.id);
-          if (preparing) {
-            await reveal(ctx, preparing, now);
-            await ctx.acted(
-              giftRef(preparing.id),
-              'reveal',
-              null,
-              derivedRequest(request, 'reveal'),
-            );
-            return { giftId: preparing.id };
-          }
           const gift = await w.insertGift({
             id: randomUUID(),
             spaceId: ctx.spaceId,
             authorId: caller,
             createdPeriodId: ctx.periodId,
-            giverId: ctx.partnerId,
-            receiverId: caller,
+            giverId,
+            receiverId,
             wishId: wish.id,
             name: wish.name,
             ...copiedPreview(wish),
             status: 'revealed',
             revealedAt: now,
             revealedBy: caller,
-            giftDate: await receiverDate(w, caller, caller, now),
+            giftDate: await receiverDate(w, receiverId, caller, now),
           });
-          await ctx.changed(giftRef(gift.id), 'create', null);
+          await ctx.changed(giftRef(gift.id), 'create');
           return { giftId: gift.id };
         },
-        async (ctx) => ({ giftId: (await writes(ctx).revealedFor(ctx.spaceId, wishId))!.id }),
+        made,
       );
     },
 
     /**
-     * "我在准备" on a wish of the partner, or a surprise (D2). A wish has at most one gift in
-     * preparation and only one possible giver, so preparing it again returns that gift.
+     * "记一份礼物" (gift-ideas D4): a gift off every list, given by the caller or received
+     * from the partner, made by the caller. Its date is the one sent, else the receiver's
+     * local day; an anniversary as the occasion comes checked and named by the caller.
      */
-    prepareGift(caller: string, body: BodyOf<'prepareGift'>): Promise<Gift | Refusal> {
-      const request = change('prepareGift', body, body.requestId);
+    recordGift(
+      caller: string,
+      body: Omit<BodyOf<'recordGift'>, 'anniversaryId'> & {
+        anniversary: { id: string; name: string } | null;
+      },
+      now: Date,
+    ): Promise<Gift | Refusal> {
+      const { anniversary, ...asked } = body;
+      const request = change(
+        'recordGift',
+        { ...asked, anniversaryId: anniversary?.id ?? null },
+        body.requestId,
+      );
       return records.write(
         caller,
         request,
         async (ctx) => {
           const w = writes(ctx);
-          const base = {
+          const given = body.direction === 'given';
+          const receiverId = given ? ctx.partnerId : caller;
+          const gift = await w.insertGift({
             id: randomUUID(),
             spaceId: ctx.spaceId,
             authorId: caller,
             createdPeriodId: ctx.periodId,
-            privateTo: caller,
-            giverId: caller,
-            receiverId: ctx.partnerId,
-            status: 'preparing' as const,
-          };
-          if (body.wishId === null) {
-            const gift = await w.insertGift({
-              ...base,
-              wishId: null,
-              name: body.name!,
-              link: body.link ?? null,
-            });
-            await ctx.changed(giftRef(gift.id), 'create', caller, request);
-            return (await giftsOut(ctx, [gift]))[0]!;
-          }
-          const wish = await w.lockWish(ctx.spaceId, body.wishId);
-          if (!wish || wish.receivedAt || wish.authorId === caller) throw new Refused('NOT_FOUND');
-          const existing = await w.preparingFor(wish.id);
-          if (existing) return (await giftsOut(ctx, [existing]))[0]!;
-          const gift = await w.insertGift({
-            ...base,
-            wishId: wish.id,
-            name: wish.name,
-            ...copiedPreview(wish),
+            giverId: given ? caller : ctx.partnerId,
+            receiverId,
+            wishId: null,
+            name: body.name,
+            link: body.link,
+            status: 'revealed',
+            revealedAt: now,
+            revealedBy: caller,
+            giftDate: body.date ?? (await receiverDate(w, receiverId, caller, now)),
+            occasion: body.occasion,
+            occasionAnniversaryId: anniversary?.id ?? null,
+            occasionName: anniversary?.name ?? null,
           });
-          await ctx.changed(giftRef(gift.id), 'create', caller, request);
-          await ctx.acted(wishRef(wish.id), 'prepare', caller, derivedRequest(request, 'prepare'));
+          await ctx.changed(giftRef(gift.id), 'create', request);
           return (await giftsOut(ctx, [gift]))[0]!;
         },
         async (ctx, hit) => {
-          const gift = await writes(ctx).gift(caller, ctx.spaceId, hit.recordId);
+          const gift = await writes(ctx).gift(ctx.spaceId, hit.recordId);
           if (!gift) throw new Refused('NOT_FOUND');
           return (await giftsOut(ctx, [gift]))[0]!;
         },
@@ -652,7 +665,7 @@ export function createWishService(records: SpaceRecords) {
     editGift(caller: string, giftId: string, body: BodyOf<'editGift'>): Promise<Gift | Refusal> {
       return records.write(caller, null, async (ctx) => {
         const w = writes(ctx);
-        const gift = await w.lockGift(caller, ctx.spaceId, giftId);
+        const gift = await w.lockGift(ctx.spaceId, giftId);
         if (!gift) throw new Refused('NOT_FOUND');
         authorOnly(caller, gift);
         if (gift.revision !== body.expectedRevision) throw new Refused('RECORD_STALE');
@@ -662,12 +675,16 @@ export function createWishService(records: SpaceRecords) {
           revision: gift.revision + 1,
           updatedAt: new Date(),
         });
-        await ctx.changed(giftRef(gift.id), 'edit', gift.privateTo);
+        await ctx.changed(giftRef(gift.id), 'edit');
         return (await giftsOut(ctx, [row]))[0]!;
       });
     },
 
-    /** For a gift in preparation this is "取消准备", which the receiver never learns of (D2). */
+    /**
+     * Only its author takes a gift off the wall. One that came from a wish or idea puts it
+     * back on its list with its thread (gift-ideas D3): the author may be the other of the
+     * two, who must not make the item's author's text vanish.
+     */
     deleteGift(caller: string, giftId: string, requestId: string): Promise<true | Refusal> {
       const request = change('deleteGift', { giftId }, requestId);
       return records.write(
@@ -675,64 +692,25 @@ export function createWishService(records: SpaceRecords) {
         request,
         async (ctx) => {
           const w = writes(ctx);
-          const gift = await w.lockGift(caller, ctx.spaceId, giftId);
+          // The item before the gift, the lock order every flow keeps.
+          const before = await w.gift(ctx.spaceId, giftId);
+          const item = before?.wishId ? await w.lockWish(ctx.spaceId, before.wishId) : null;
+          const gift = await w.lockGift(ctx.spaceId, giftId);
           if (!gift) throw new Refused('NOT_FOUND');
           authorOnly(caller, gift);
-          if (gift.status === 'preparing' && gift.wishId)
-            await ctx.acted(
-              wishRef(gift.wishId),
-              'unprepare',
-              caller,
-              derivedRequest(request, 'unprepare'),
-            );
           await w.updateGift(gift.id, { deletedAt: new Date(), deletedBy: caller });
-          await ctx.changed(giftRef(gift.id), 'delete', gift.privateTo, request);
-          // Only a gift on the wall carries its wish's thread (D4, D6): cancelling a gift in
-          // preparation leaves the thread of the listed wish untouched.
-          if (gift.status === 'revealed' && gift.wishId) await deleteThreadOf(ctx, gift.wishId);
+          await ctx.changed(giftRef(gift.id), 'delete', request);
+          if (item) await w.updateWish(item.id, { receivedAt: null, receivedBy: null });
           return true as const;
         },
         async () => true as const,
       );
     },
 
-    /** "揭晓" by the giver (D4); a gift already revealed answers as it is now. */
-    revealGift(
-      caller: string,
-      giftId: string,
-      requestId: string,
-      now: Date,
-    ): Promise<Gift | Refusal> {
-      const request = action('revealGift', { giftId }, requestId);
-      const answer = async (ctx: WriteContext) => {
-        const gift = await writes(ctx).gift(caller, ctx.spaceId, giftId);
-        if (!gift || gift.deletedAt) throw new Refused('NOT_FOUND');
-        return (await giftsOut(ctx, [gift]))[0]!;
-      };
-      return records.write(
-        caller,
-        request,
-        async (ctx) => {
-          const w = writes(ctx);
-          // The wish before the gift, the lock order every flow keeps.
-          const before = await w.gift(caller, ctx.spaceId, giftId);
-          const wish = before?.wishId ? await w.lockWish(ctx.spaceId, before.wishId) : null;
-          const gift = await w.lockGift(caller, ctx.spaceId, giftId);
-          if (!gift || gift.giverId !== caller) throw new Refused('NOT_FOUND');
-          if (gift.status === 'revealed') return answer(ctx);
-          if (wish && gift.wishId === wish.id && !wish.receivedAt) {
-            await w.updateWish(wish.id, { receivedAt: now, receivedBy: caller });
-            await w.lockThreadOf(wish.id);
-          }
-          await reveal(ctx, gift, now);
-          await ctx.acted(giftRef(gift.id), 'reveal', null, request);
-          return answer(ctx);
-        },
-        answer,
-      );
-    },
-
-    /** The giver's card (D3): private with its gift until the reveal. */
+    /**
+     * The giver's card (D3), on any gift of the wall, whoever put it there (gift-ideas D4);
+     * unread for the receiver.
+     */
     saveCard(
       caller: string,
       giftId: string,
@@ -740,7 +718,7 @@ export function createWishService(records: SpaceRecords) {
     ): Promise<Gift | Refusal> {
       return records.write(caller, null, async (ctx) => {
         const w = writes(ctx);
-        const gift = await w.lockGift(caller, ctx.spaceId, giftId);
+        const gift = await w.lockGift(ctx.spaceId, giftId);
         if (!gift || gift.giverId !== caller) throw new Refused('NOT_FOUND');
         const card = await w.lockCard(gift.id);
         if (body.expectedRevision === null) {
@@ -750,11 +728,10 @@ export function createWishService(records: SpaceRecords) {
             spaceId: ctx.spaceId,
             authorId: caller,
             createdPeriodId: ctx.periodId,
-            privateTo: gift.privateTo,
             giftId: gift.id,
             body: body.text,
           });
-          await ctx.changed(cardRef(created.id), 'create', gift.privateTo);
+          await ctx.changed(cardRef(created.id), 'create');
         } else {
           if (!card || card.revision !== body.expectedRevision) throw new Refused('RECORD_STALE');
           await w.updateCard(card.id, {
@@ -762,14 +739,14 @@ export function createWishService(records: SpaceRecords) {
             revision: card.revision + 1,
             updatedAt: new Date(),
           });
-          await ctx.changed(cardRef(card.id), 'edit', card.privateTo);
+          await ctx.changed(cardRef(card.id), 'edit');
         }
         return (await giftsOut(ctx, [gift]))[0]!;
       });
     },
 
     /**
-     * Either of the two changes a revealed gift's date or occasion; each is an action (D5).
+     * Either of the two changes a gift's date or occasion; each is an action (D5).
      * An anniversary as the occasion comes checked and named by the caller (anniversaries D4).
      */
     setGift(
@@ -792,7 +769,7 @@ export function createWishService(records: SpaceRecords) {
           : { kind: set.kind, occasion: set.occasion, anniversaryId: set.anniversary?.id ?? null };
       const request = action(set.kind, { giftId, set: asked }, requestId);
       const answer = async (ctx: WriteContext) => {
-        const gift = await writes(ctx).gift(caller, ctx.spaceId, giftId);
+        const gift = await writes(ctx).gift(ctx.spaceId, giftId);
         if (!gift) throw new Refused('NOT_FOUND');
         return (await giftsOut(ctx, [gift]))[0]!;
       };
@@ -801,8 +778,8 @@ export function createWishService(records: SpaceRecords) {
         request,
         async (ctx) => {
           const w = writes(ctx);
-          const gift = await w.lockGift(caller, ctx.spaceId, giftId);
-          if (!gift || gift.status !== 'revealed') throw new Refused('NOT_FOUND');
+          const gift = await w.lockGift(ctx.spaceId, giftId);
+          if (!gift) throw new Refused('NOT_FOUND');
           await w.updateGift(
             gift.id,
             set.kind === 'set_date'
@@ -815,7 +792,7 @@ export function createWishService(records: SpaceRecords) {
                   occasionSetAt: now,
                 },
           );
-          await ctx.acted(giftRef(gift.id), set.kind, null, request);
+          await ctx.acted(giftRef(gift.id), set.kind, request);
           return answer(ctx);
         },
         answer,

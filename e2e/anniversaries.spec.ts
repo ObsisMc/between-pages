@@ -78,14 +78,14 @@ test('[adr:partner-local-dates#1] [adr:partner-local-dates#5] [adr:home-annivers
   await expect(countdown.getByRole('link', { name: '看看 TA 的心愿' })).toBeVisible();
   await expect(countdown.getByRole('link', { name: /初见 4 周年\s*今天/ })).toBeVisible();
 
-  // A surprise from A reaches B dated on B's side, filed under B's birthday.
+  // A gift from A that B received is dated on B's side, filed under B's birthday.
+  await b.goto('/wishes');
+  await b.getByRole('button', { name: '许个愿' }).click();
+  await b.getByRole('dialog').getByLabel('名称').fill('围巾');
+  await b.getByRole('dialog').getByRole('button', { name: '许个愿' }).click();
+  await b.locator('li.wish', { hasText: '围巾' }).getByRole('button', { name: '收到了' }).click();
+  await expect(b.locator('li.wish')).toHaveCount(0);
   await a.goto('/wishes');
-  await a.getByRole('tab', { name: '悄悄准备' }).click();
-  await a.getByRole('button', { name: '准备一份惊喜' }).click();
-  await a.getByRole('dialog').getByLabel('名称').fill('围巾');
-  await a.getByRole('dialog').getByRole('button', { name: '悄悄准备' }).click();
-  await a.locator('li.gift.preparing').getByRole('button', { name: '揭晓' }).click();
-  await expect(a.locator('li.gift.preparing')).toHaveCount(0);
   await a.getByRole('tab', { name: /礼物墙/ }).click();
   const gift = a.locator('li.gift', { hasText: '围巾' });
   await expect(gift).toContainText(todayIn(AHEAD));

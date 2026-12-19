@@ -241,10 +241,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   contractRoute('openWishThread', wishes.openWishThread);
   contractRoute('wishThread', wishes.wishThread);
   contractRoute('receiveWish', wishes.receiveWish);
-  contractRoute('prepareGift', wishes.prepareGift);
+  contractRoute('giveWish', wishes.giveWish);
+  contractRoute('setIdeaWant', wishes.setIdeaWant);
+  contractRoute('recordGift', wishes.recordGift);
   contractRoute('editGift', wishes.editGift);
   contractRoute('deleteGift', wishes.deleteGift);
-  contractRoute('revealGift', wishes.revealGift);
   contractRoute('saveGiftCard', wishes.saveGiftCard);
   contractRoute('setGiftDate', wishes.setGiftDate);
   contractRoute('setGiftOccasion', wishes.setGiftOccasion);

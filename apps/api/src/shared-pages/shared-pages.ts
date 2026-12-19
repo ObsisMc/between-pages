@@ -246,7 +246,7 @@ export function createSharedPageService(records: SpaceRecords) {
             createdPeriodId: ctx.periodId,
             title: body.title,
           });
-          await ctx.changed(ref(row.id), 'create', null, request);
+          await ctx.changed(ref(row.id), 'create', request);
           return pageOut(ctx, row);
         },
         async (ctx, hit) => {
@@ -284,7 +284,7 @@ export function createSharedPageService(records: SpaceRecords) {
             updatedAt: now,
             revision: page.revision + 1,
           });
-          await ctx.acted(ref(page.id), 'renamed', null, request);
+          await ctx.acted(ref(page.id), 'renamed', request);
           return pageOut(ctx, row);
         },
         async (ctx, hit) => {
@@ -309,7 +309,7 @@ export function createSharedPageService(records: SpaceRecords) {
           const page = await w.lock(ctx.spaceId, pageId);
           if (!page) throw new Refused('NOT_FOUND');
           await w.update(page.id, { deletedAt: new Date(), deletedBy: caller });
-          await ctx.changed(ref(page.id), 'delete', null, request);
+          await ctx.changed(ref(page.id), 'delete', request);
           return true as const;
         },
         async () => true as const,

@@ -114,7 +114,7 @@ Ray 要的是一张和心愿单差不多、两人都看得见、TA 可以留言�
 
 **迁移**（`0017_drop_private_records`，在一个事务里，按这个顺序）：
 
-0. 先以 `ACCESS EXCLUSIVE` 锁住 `gifts`、`gift_cards`、`space_changes`、`space_actions`、`space_copy_outbox`：迁移时旧 `api` 还在运行，不锁的话，第 1 步之后才提交的私密行会躲过删除，列一删就变成公开的。
+0. 先以 `ACCESS EXCLUSIVE` 一次锁住迁移要删或要改的每张表（`wishes`、`gifts`、`gift_cards`、`wish_threads`、`anniversaries`、`shared_pages`、`space_changes`、`space_actions`、`space_reads`、`mail_marks`、`space_copy_outbox`）：迁移时旧 `api` 还在运行，不锁的话，第 1 步之后才提交的私密行会躲过删除，列一删就变成公开的；一开始全部锁住，旧请求就不会在迁移做到一半时与它互相等待而死锁。
 1. 物理删除所有私密数据：`private_to` 不为空的礼物（含已取消准备、软删除的）、这些礼物的卡片（先删卡片，再删礼物）、`space_changes` 与 `space_actions` 中 `private_to` 不为空的行、指向被删记录的已读记录、邮件提醒标记与副本待写项。
 2. 删除所有表上的 `private_to` 列及引用它的检查约束；`gifts` 删除 `gifts_preparing_wish` 唯一索引，状态检查只剩 `revealed`。
 3. `wishes` 加 `kind`（`wish`、`idea`，已有行为 `wish`）、`want_set_by`、`want_set_at`；动作检查约束为 `wish` 记录登记 `give`、`set_want`，删去 `prepare`、`unprepare`（它们都是私密的，第 1 步已删光）。礼物的 `reveal` 动作本来就是公开的，已揭晓礼物上的这些行保留，约束继续接受它，只是不再产生新的。

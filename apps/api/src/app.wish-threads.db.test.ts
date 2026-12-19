@@ -88,18 +88,10 @@ const openView = async (who: Person, threadId: string) => {
   expect(res.statusCode, res.body).toBe(200);
   return routes.wishThread.response.parse(res.json());
 };
-const prepare = async (who: Person, wishId: string) => {
-  const res = await send(who, 'POST', routes.prepareGift.path, {
-    requestId: randomUUID(),
-    wishId,
-  });
-  expect(res.statusCode, res.body).toBe(200);
-  return routes.prepareGift.response.parse(res.json()).gift;
-};
 const receive = (who: Person, wishId: string) =>
   send(who, 'POST', path(routes.receiveWish.path, wishId), { requestId: randomUUID() });
-const reveal = (who: Person, giftId: string) =>
-  send(who, 'POST', path(routes.revealGift.path, giftId), { requestId: randomUUID() });
+const give = (who: Person, wishId: string) =>
+  send(who, 'POST', path(routes.giveWish.path, wishId), { requestId: randomUUID() });
 const deleteWish = (who: Person, wishId: string) =>
   send(who, 'POST', path(routes.deleteWish.path, wishId), { requestId: randomUUID() });
 const deleteGift = (who: Person, giftId: string) =>
@@ -264,7 +256,7 @@ describe.runIf(testDatabaseUrl)('wish threads', () => {
     unbinding.socket.close();
   });
 
-  it('[adr:wish-threads#4] received, a thread is read-only on the wall; with the gift deleted it is gone', async () => {
+  it('[adr:wish-threads#4] [adr:gift-ideas#3] received, a thread is read-only on the wall; the gift deleted, it is back with its wish; the wish deleted, it is gone', async () => {
     const { a, b } = await pair();
     const wish = await createWish(a);
     const thread = await threadOf(b, wish.id);
@@ -286,8 +278,14 @@ describe.runIf(testDatabaseUrl)('wish threads', () => {
     });
     live.socket.close();
 
-    // The receipt made the gift, so the wisher may delete it.
+    // The receipt made the gift, so the wisher may delete it: the wish is listed again and
+    // its thread takes text again (gift-ideas D3).
     expect((await deleteGift(a, giftId)).statusCode).toBe(200);
+    for (const who of [a, b]) {
+      expect(wishIn(await view(who), wish.id)?.thread?.id).toBe(thread.id);
+      expect((await openView(who, thread.id)).closed).toBe(false);
+    }
+    expect((await deleteWish(a, wish.id)).statusCode).toBe(200);
     for (const who of [a, b])
       expect((await get(who, path(routes.wishThread.path, thread.id))).statusCode).toBe(404);
     const receipt = await get(b, `/api/diaries/${thread.id}/receipt?batchId=${batchId}`);
@@ -309,23 +307,29 @@ describe.runIf(testDatabaseUrl)('wish threads', () => {
     socket.close();
   });
 
-  it('[adr:wish-threads#5] preparing, opening the thread and cancelling change nothing the wisher sees', async () => {
+  it('[adr:gift-ideas#8] an idea has a thread as a wish does, read-only on the wall once given', async () => {
     const { a, b } = await pair();
-    const wish = await createWish(a);
-    const before = { wishes: await view(a), unread: await unreadOf(a) };
+    const created = await send(b, 'POST', routes.createWish.path, {
+      requestId: randomUUID(),
+      kind: 'idea',
+      name: '拍立得相纸',
+      link: null,
+      note: null,
+      want: null,
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    const idea = routes.createWish.response.parse(created.json()).wish;
+    const thread = await threadOf(a, idea.id);
+    const live = await writer(a, thread.id, 411);
+    expect((await live.submit((t) => t.insert(0, '要彩色的'))).type).toBe('ack');
+    live.socket.close();
+    expect((await view(b)).ideasMine[0]!.thread).toMatchObject({ id: thread.id, unread: 'acted' });
 
-    const gift = await prepare(b, wish.id);
-    const thread = await threadOf(b, wish.id);
-    expect((await view(a)).mine).toEqual(before.wishes.mine);
-    expect(await unreadOf(a)).toBe(before.unread);
-    // Opening is the same for the wisher whether or not anyone prepares.
-    expect((await threadOf(a, wish.id)).id).toBe(thread.id);
-
-    expect((await deleteGift(b, gift.id)).statusCode).toBe(200);
-    expect(await view(a)).toEqual(before.wishes);
-    expect(await unreadOf(a)).toBe(before.unread);
-    // Cancelling left the thread of the listed wish as it was.
-    expect((await openView(b, thread.id)).closed).toBe(false);
+    const given = await give(b, idea.id);
+    expect(given.statusCode, given.body).toBe(200);
+    const { giftId } = routes.giveWish.response.parse(given.json());
+    expect((await view(a)).wall.find((g) => g.id === giftId)?.thread?.id).toBe(thread.id);
+    expect((await openView(a, thread.id)).closed).toBe(true);
   });
 
   it('[adr:wish-threads#6] what the partner writes is unread once a round, cleared by opening, not by the wish', async () => {
@@ -359,16 +363,13 @@ describe.runIf(testDatabaseUrl)('wish threads', () => {
     live.socket.close();
   });
 
-  it('[adr:wish-threads#7] deleting a wish or a wall gift with a thread tells who wrote in it; cancelling does not delete', async () => {
+  it('[adr:wish-threads#7] [adr:gift-ideas#3] deleting a wish with a thread tells who wrote in it; deleting its wall gift deletes nothing', async () => {
     const { a, b } = await pair();
     const wish = await createWish(a);
     const thread = await threadOf(b, wish.id);
     const live = await writer(b, thread.id, 409);
     expect((await live.submit((t) => t.insert(0, '问一句'))).type).toBe('ack');
     live.socket.close();
-    const gift = await prepare(b, wish.id);
-    expect((await deleteGift(b, gift.id)).statusCode).toBe(200);
-    expect((await openView(a, thread.id)).thread.id).toBe(thread.id);
 
     expect((await deleteWish(a, wish.id)).statusCode).toBe(200);
     const asker = await view(b);
@@ -383,16 +384,18 @@ describe.runIf(testDatabaseUrl)('wish threads', () => {
     );
     expect(row!.deleted_by).toBe(a.id);
 
-    // A wall gift: the giver deletes it after the wisher wrote.
+    // A wall gift: the giver deletes it after the wisher wrote; the thread goes back with
+    // the wish, so nobody gets a note (gift-ideas D3).
     const second = await createWish(a, '杯子');
     const secondThread = await threadOf(a, second.id);
     const wisher = await writer(a, secondThread.id, 410);
     expect((await wisher.submit((t) => t.insert(0, '白色'))).type).toBe('ack');
     wisher.socket.close();
-    const wallGift = await prepare(b, second.id);
-    expect((await reveal(b, wallGift.id)).statusCode).toBe(200);
-    expect((await deleteGift(b, wallGift.id)).statusCode).toBe(200);
-    expect((await view(a)).threadNotes.map((n) => n.id)).toEqual([secondThread.id]);
+    const given = await give(b, second.id);
+    const { giftId } = routes.giveWish.response.parse(given.json());
+    expect((await deleteGift(b, giftId)).statusCode).toBe(200);
+    expect((await view(a)).threadNotes).toEqual([]);
+    expect(wishIn(await view(b), second.id)?.thread?.id).toBe(secondThread.id);
   });
 
   it('[adr:wish-threads#9] a thread stays out of diaries and pages, and queues only its Wishes copy', async () => {
