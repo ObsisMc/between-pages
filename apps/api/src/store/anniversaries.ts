@@ -3,9 +3,8 @@ import type { Db } from '../db/client.ts';
 import { anniversaries, anniversaryReminders, users } from '../db/schema.ts';
 import type { Tx } from './store.ts';
 
-// SQL for anniversaries (anniversaries ADR). Anniversaries have no private state, so no
-// read needs `visibleTo`. Reminders are each person's own setting (invariant 4): every
-// read and write of them is keyed by the caller.
+// SQL for anniversaries (anniversaries ADR). Reminders are each person's own setting
+// (invariant 4): every read and write of them is keyed by the caller.
 
 export type AnniversaryRow = typeof anniversaries.$inferSelect;
 

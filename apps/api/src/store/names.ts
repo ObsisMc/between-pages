@@ -40,7 +40,6 @@ export class NameWrites {
       spaceId,
       recordType: null,
       recordId: null,
-      privateTo: null,
     });
   }
 }

@@ -1,6 +1,6 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ChevronDown, Gift as GiftIcon, Lock, Plus } from 'lucide-react';
+import { ChevronDown, Gift as GiftIcon, Plus } from 'lucide-react';
 import type { GiftOccasion } from '@between-pages/contracts';
 import { callApi } from '../api/client.ts';
 import { Page, PageHeader } from '../shell/index.ts';
@@ -54,12 +54,10 @@ import {
 import { PastThread, THREAD_GOES_NOTE, WishThread, partnerWroteIn } from './WishThread.tsx';
 
 // The wishes page (wishes-and-gifts ADR): both wish lists with links and hearts (D1), the
-// caller's own gifts in preparation with their cards (D2, D3), revealing (D4), the gift wall
-// with its date and occasion (D5), and notes of records the partner deleted (space-records
-// D6). A gift in preparation exists only in the giver's answers, so nothing here hides it.
-// Each wish has a thread for the two to write in, following its gift to the wall
-// (wish-threads ADR).
-// The four lists are tabs (digital-paper-interface D3); every panel stays mounted, hidden
+// gift wall with its cards, date and occasion (D3, D5), and notes of records the partner
+// deleted (space-records D6). Each wish has a thread for the two to write in, following its
+// gift to the wall (wish-threads ADR). Nothing is prepared in private (gift-ideas D6).
+// The lists are tabs (digital-paper-interface D3); every panel stays mounted, hidden
 // while another shows, so a half-written card survives a switch, and a hidden record is not
 // on screen, so it is never reported as seen.
 
@@ -69,12 +67,9 @@ const OCCASIONS: Record<GiftOccasion, string> = {
   no_reason: '没什么理由',
 };
 
-type Tab = 'theirs' | 'mine' | 'preparing' | 'wall';
+type Tab = 'theirs' | 'mine' | 'wall';
 
 const elementId = (type: string, id: string) => `${type}-${id}`;
-
-/** Shows a record's tab and scrolls it into view, for links inside the page. */
-const ShowRecord = createContext<(id: string) => void>(() => {});
 
 // A gift's occasion as one select value: a generic occasion, or `a:` and an anniversary ID.
 const ANNIVERSARY = 'a:';
@@ -425,43 +420,9 @@ function TheirWish({
   view: WishesView;
   report: (t: SeenTarget) => void;
 }) {
-  const write = useWrite();
-  const [requestId, renew] = useRequestId();
-  const show = useContext(ShowRecord);
   return (
     <Record type="wish" record={wish} report={report} className="wish">
       <WishFace wish={wish} />
-      {wish.preparingGiftId ? (
-        <p className="mt-3 text-sm text-ink-soft">
-          你在准备 ·{' '}
-          <Button
-            type="button"
-            variant="link"
-            className="text-warm underline"
-            onClick={() => show(elementId('gift', wish.preparingGiftId!))}
-          >
-            写卡片、揭晓
-          </Button>
-        </p>
-      ) : (
-        !view.readOnly && (
-          <Actions>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={write.busy}
-              onClick={() =>
-                void write
-                  .run(() => callApi('prepareGift', { body: { requestId, wishId: wish.id } }))
-                  .then((ok) => ok && renew())
-              }
-            >
-              我在准备
-            </Button>
-          </Actions>
-        )
-      )}
       <WishThread
         me={view.me.id}
         wishId={wish.id}
@@ -469,7 +430,6 @@ function TheirWish({
         readOnly={view.readOnly}
         report={report}
       />
-      <Refusal text={write.error} />
     </Record>
   );
 }
@@ -530,77 +490,6 @@ function CardEditor({
       </div>
       <Refusal text={write.error} />
     </form>
-  );
-}
-
-function Preparing({
-  gift,
-  view,
-  report,
-}: {
-  gift: Gift;
-  view: WishesView;
-  report: (t: SeenTarget) => void;
-}) {
-  const write = useWrite();
-  const [revealId, renewReveal] = useRequestId();
-  const [deleteId, renewDelete] = useRequestId();
-  const forWish = gift.wishId !== null;
-  return (
-    <Record type="gift" record={gift} report={report} className="gift preparing">
-      <p className="font-serif text-xl">
-        {gift.name}{' '}
-        <span className="font-sans text-sm text-ink-soft">
-          {forWish ? '心愿单上的' : '单外的惊喜'}
-        </span>
-      </p>
-      <LinkPreview link={gift.link} preview={gift.preview} />
-      <Actions>
-        <CardEditor gift={gift} readOnly={view.readOnly} />
-      </Actions>
-      {!view.readOnly && (
-        <Actions>
-          <Button
-            type="button"
-            size="sm"
-            disabled={write.busy}
-            onClick={() =>
-              window.confirm(`揭晓"${gift.name}"？揭晓后 TA 就能看到礼物和卡片，不能撤回。`) &&
-              void write
-                .run(() =>
-                  callApi('revealGift', {
-                    params: { giftId: gift.id },
-                    body: { requestId: revealId },
-                  }),
-                )
-                .then((ok) => ok && renewReveal())
-            }
-          >
-            揭晓
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={write.busy}
-            onClick={() =>
-              window.confirm('取消准备？TA 不会知道。') &&
-              void write
-                .run(() =>
-                  callApi('deleteGift', {
-                    params: { giftId: gift.id },
-                    body: { requestId: deleteId },
-                  }),
-                )
-                .then((ok) => ok && renewDelete())
-            }
-          >
-            取消准备
-          </Button>
-        </Actions>
-      )}
-      <Refusal text={write.error} />
-    </Record>
   );
 }
 
@@ -946,8 +835,7 @@ function Note({
       ref={ref}
       className="rounded-xl bg-accent px-4 py-3 text-sm"
     >
-      {view.partner.displayName} 删了"{note.name}"（
-      {note.acted === 'prepared' ? '你在准备' : '你动过'}）· {dayText(note.deleted.at)}{' '}
+      {view.partner.displayName} 删了"{note.name}"（你动过）· {dayText(note.deleted.at)}{' '}
       <UnreadLabel unread={note.unread ? 'new' : null} />
     </li>
   );
@@ -1025,19 +913,12 @@ export function WishesPage() {
       ? 'theirs'
       : view.mine.some((w) => elementId('wish', w.id) === id)
         ? 'mine'
-        : view.preparing.some((g) => elementId('gift', g.id) === id)
-          ? 'preparing'
-          : view.wall.some((g) => elementId('gift', g.id) === id)
-            ? 'wall'
-            : null;
+        : view.wall.some((g) => elementId('gift', g.id) === id)
+          ? 'wall'
+          : null;
   const reveal = (id: string) => {
     const owner = tabOf(id);
     if (owner) setTab(owner);
-  };
-  const show = (id: string) => {
-    reveal(id);
-    // The tab shows on the next render; scroll once it has.
-    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'center' }));
   };
   // In tab order, after the notes on top, so "下一处" walks through the tabs.
   const unreadIds = [
@@ -1049,133 +930,89 @@ export function WishesPage() {
   ];
   const partner = view.partner.displayName;
   return (
-    <ShowRecord.Provider value={show}>
-      <Page>
-        <PageHeader
-          title="心愿与礼物"
-          description="把喜欢的小事，留给彼此。"
-          actions={
-            !view.readOnly && (
-              <FormDialog
-                trigger={
-                  <Button>
-                    <Plus aria-hidden="true" />
-                    许个愿
-                  </Button>
-                }
-                title="许个愿"
-                submitText="许个愿"
-                withNote
-                send={(f, requestId) =>
-                  callApi('createWish', { body: { requestId, ...wishBody(f) } }).then(() =>
-                    setTab('mine'),
-                  )
-                }
-              />
-            )
-          }
-        />
-        {view.readOnly && <ReadOnlyNotice />}
-        <UnreadJump ids={unreadIds} show={reveal} />
-        {left.drafts.length > 0 && (
-          <section className="mb-6" aria-label="没发出去的留言">
-            <p className="text-sm text-ink-soft">
-              这些内容写在已经收到或删除的心愿留言里，没有发出去，可以复制。
-            </p>
-            <DraftList drafts={left.drafts} onDelete={(ids) => void left.remove(ids)} />
-          </section>
-        )}
-        {view.notes.length + view.threadNotes.length > 0 && (
-          <ul className="mb-6 grid gap-2">
-            {view.notes.map((n) => (
-              <Note key={n.id} note={n} view={view} report={report} />
-            ))}
-            {view.threadNotes.map((n) => (
-              <ThreadNote key={n.id} note={n} view={view} report={report} />
-            ))}
-          </ul>
-        )}
-        <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
-          <TabsList aria-label="心愿与礼物">
-            <TabsTrigger value="theirs">
-              {partner} 的心愿 <TabDot on={unread.theirs.length > 0} />
-            </TabsTrigger>
-            <TabsTrigger value="mine">
-              我的心愿 <TabDot on={unread.mine.length > 0} />
-            </TabsTrigger>
-            <TabsTrigger value="preparing">悄悄准备</TabsTrigger>
-            <TabsTrigger value="wall">
-              礼物墙 <TabDot on={unread.wall.length > 0} />
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="theirs" forceMount hidden={tab !== 'theirs'}>
-            {view.theirs.length ? (
-              <ul>
-                {view.theirs.map((w) => (
-                  <TheirWish key={w.id} wish={w} view={view} report={report} />
-                ))}
-              </ul>
-            ) : (
-              <p className="py-6 text-ink-soft">TA 还没有许愿</p>
-            )}
-          </TabsContent>
-          <TabsContent value="mine" forceMount hidden={tab !== 'mine'}>
-            {view.mine.length ? (
-              <ul>
-                {view.mine.map((w) => (
-                  <MyWish key={w.id} wish={w} view={view} report={report} />
-                ))}
-              </ul>
-            ) : (
-              <p className="py-6 text-ink-soft">还没有许愿</p>
-            )}
-          </TabsContent>
-          <TabsContent value="preparing" forceMount hidden={tab !== 'preparing'}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="flex items-center gap-2 text-sm text-ink-soft [&_svg]:size-4">
-                <Lock aria-hidden="true" />
-                这里的准备只有你看得到，TA 不会知道。
-              </p>
-              {!view.readOnly && (
-                <FormDialog
-                  trigger={
-                    <Button variant="outline" size="sm">
-                      <Plus aria-hidden="true" />
-                      准备一份惊喜
-                    </Button>
-                  }
-                  title="准备一份惊喜"
-                  description="心愿单之外的礼物。揭晓之前，TA 看不到它。"
-                  submitText="悄悄准备"
-                  withNote={false}
-                  send={(f, requestId) =>
-                    callApi('prepareGift', {
-                      body: {
-                        requestId,
-                        wishId: null,
-                        name: f.name.trim(),
-                        link: f.link.trim() || null,
-                      },
-                    })
-                  }
-                />
-              )}
-            </div>
-            {view.preparing.length ? (
-              <ul>
-                {view.preparing.map((g) => (
-                  <Preparing key={g.id} gift={g} view={view} report={report} />
-                ))}
-              </ul>
-            ) : (
-              <p className="py-6 text-ink-soft">还没有在准备的礼物</p>
-            )}
-          </TabsContent>
-          <TabsContent value="wall" forceMount hidden={tab !== 'wall'}>
-            <Wall view={view} report={report} />
-          </TabsContent>
-        </Tabs>
-      </Page>
-    </ShowRecord.Provider>
+    <Page>
+      <PageHeader
+        title="心愿与礼物"
+        description="把喜欢的小事，留给彼此。"
+        actions={
+          !view.readOnly && (
+            <FormDialog
+              trigger={
+                <Button>
+                  <Plus aria-hidden="true" />
+                  许个愿
+                </Button>
+              }
+              title="许个愿"
+              submitText="许个愿"
+              withNote
+              send={(f, requestId) =>
+                callApi('createWish', { body: { requestId, ...wishBody(f) } }).then(() =>
+                  setTab('mine'),
+                )
+              }
+            />
+          )
+        }
+      />
+      {view.readOnly && <ReadOnlyNotice />}
+      <UnreadJump ids={unreadIds} show={reveal} />
+      {left.drafts.length > 0 && (
+        <section className="mb-6" aria-label="没发出去的留言">
+          <p className="text-sm text-ink-soft">
+            这些内容写在已经收到或删除的心愿留言里，没有发出去，可以复制。
+          </p>
+          <DraftList drafts={left.drafts} onDelete={(ids) => void left.remove(ids)} />
+        </section>
+      )}
+      {view.notes.length + view.threadNotes.length > 0 && (
+        <ul className="mb-6 grid gap-2">
+          {view.notes.map((n) => (
+            <Note key={n.id} note={n} view={view} report={report} />
+          ))}
+          {view.threadNotes.map((n) => (
+            <ThreadNote key={n.id} note={n} view={view} report={report} />
+          ))}
+        </ul>
+      )}
+      <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
+        <TabsList aria-label="心愿与礼物">
+          <TabsTrigger value="theirs">
+            {partner} 的心愿 <TabDot on={unread.theirs.length > 0} />
+          </TabsTrigger>
+          <TabsTrigger value="mine">
+            我的心愿 <TabDot on={unread.mine.length > 0} />
+          </TabsTrigger>
+          <TabsTrigger value="wall">
+            礼物墙 <TabDot on={unread.wall.length > 0} />
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="theirs" forceMount hidden={tab !== 'theirs'}>
+          {view.theirs.length ? (
+            <ul>
+              {view.theirs.map((w) => (
+                <TheirWish key={w.id} wish={w} view={view} report={report} />
+              ))}
+            </ul>
+          ) : (
+            <p className="py-6 text-ink-soft">TA 还没有许愿</p>
+          )}
+        </TabsContent>
+        <TabsContent value="mine" forceMount hidden={tab !== 'mine'}>
+          {view.mine.length ? (
+            <ul>
+              {view.mine.map((w) => (
+                <MyWish key={w.id} wish={w} view={view} report={report} />
+              ))}
+            </ul>
+          ) : (
+            <p className="py-6 text-ink-soft">还没有许愿</p>
+          )}
+        </TabsContent>
+        <TabsContent value="wall" forceMount hidden={tab !== 'wall'}>
+          <Wall view={view} report={report} />
+        </TabsContent>
+      </Tabs>
+    </Page>
   );
 }

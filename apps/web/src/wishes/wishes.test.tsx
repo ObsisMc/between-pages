@@ -22,6 +22,8 @@ const wish = (over: object = {}) => ({
   createdAt: AT,
   updatedAt: AT,
   preparingGiftId: null,
+  kind: 'wish',
+  wantSet: null,
   unread: null,
   mark: 0,
   thread: null,
@@ -57,6 +59,8 @@ const view = (over: object = {}) => ({
   readOnly: false,
   mine: [],
   theirs: [],
+  ideasMine: [],
+  ideasTheirs: [],
   preparing: [],
   wall: [],
   notes: [],
@@ -158,32 +162,6 @@ describe('WishesPage', () => {
     expect(screen.getByRole('img', { name: '想要程度 4/5' })).toBeDefined();
   });
 
-  it("marks the caller's own preparation on the partner's wish, and offers to start one otherwise", async () => {
-    const prepared = vi.fn(() =>
-      Response.json({ gift: gift({ status: 'preparing', revealed: null, date: null }) }),
-    );
-    stubApi({
-      'GET /api/wishes': () =>
-        Response.json(
-          view({
-            theirs: [
-              wish(),
-              wish({
-                id: '0b0b0b0b-0000-4000-8000-000000000002',
-                name: '书',
-                preparingGiftId: gift().id,
-              }),
-            ],
-          }),
-        ),
-      'POST /api/gifts': prepared,
-    });
-    renderAt('/wishes', routes);
-    expect((await screen.findByText(/你在准备/)).textContent).toBe('你在准备 · 写卡片、揭晓');
-    fireEvent.click(screen.getByRole('button', { name: '我在准备' }));
-    await waitFor(() => expect(prepared).toHaveBeenCalled());
-  });
-
   it('[adr:space-records#9] reports a new record once it has been on screen for a second, at its mark', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const reported = vi.fn((init: RequestInit | undefined) => {
@@ -218,7 +196,7 @@ describe('WishesPage', () => {
                 id: wish().id,
                 name: '灰色围巾',
                 deleted: { by: PARTNER.id, at: AT },
-                acted: 'prepared',
+                acted: 'acted',
                 unread: null,
                 mark: 1,
               },
@@ -227,9 +205,7 @@ describe('WishesPage', () => {
         ),
     });
     renderAt('/wishes', routes);
-    expect((await screen.findByText(/删了/)).textContent).toContain(
-      'bo 删了"灰色围巾"（你在准备）',
-    );
+    expect((await screen.findByText(/删了/)).textContent).toContain('bo 删了"灰色围巾"（你动过）');
   });
 
   it('[adr:wishes-and-gifts#9] is read-only after unbinding: a notice and no writing controls', async () => {
@@ -240,16 +216,16 @@ describe('WishesPage', () => {
     });
     renderAt('/wishes', routes);
     expect(await screen.findByText('已解绑，记录只读')).toBeDefined();
-    for (const tab of ['我的心愿', '悄悄准备', '礼物墙']) {
+    for (const tab of ['我的心愿', '礼物墙']) {
       openTab(screen.getByRole('tab', { name: tab }));
-      for (const name of ['许个愿', '收到了', '编辑', '删除', '准备一份惊喜', '修改'])
+      for (const name of ['许个愿', '收到了', '编辑', '删除', '修改'])
         expect(screen.queryByRole('button', { name })).toBeNull();
     }
     expect(screen.getByText('花')).toBeDefined();
     expect(screen.queryByLabelText('日期')).toBeNull();
   });
 
-  it('says a deleted wish or wall gift stays in the partner’s Drive, but not for a gift only being prepared', async () => {
+  it('says a deleted wish or wall gift stays in the partner’s Drive', async () => {
     const asked: string[] = [];
     vi.stubGlobal('confirm', (message: string) => {
       asked.push(message);
@@ -260,18 +236,6 @@ describe('WishesPage', () => {
         Response.json(
           view({
             mine: [wish({ authorId: ME.id })],
-            preparing: [
-              gift({
-                id: '0c0c0c0c-0000-4000-8000-000000000002',
-                authorId: ME.id,
-                giverId: ME.id,
-                receiverId: PARTNER.id,
-                name: '书',
-                status: 'preparing',
-                revealed: null,
-                date: null,
-              }),
-            ],
             wall: [gift({ authorId: ME.id, giverId: ME.id, receiverId: PARTNER.id })],
           }),
         ),
@@ -284,17 +248,11 @@ describe('WishesPage', () => {
     // Asking whether the partner wrote in a thread comes first (wish-threads D6).
     fireEvent.click(await screen.findByRole('button', { name: '删除' }));
     await waitFor(() => expect(asked).toHaveLength(1));
-    openTab(screen.getByRole('tab', { name: '悄悄准备' }));
-    fireEvent.click(await screen.findByRole('button', { name: '取消准备' }));
     openTab(screen.getByRole('tab', { name: /礼物墙/ }));
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
     fireEvent.click(await screen.findByRole('button', { name: '删除' }));
-    await waitFor(() => expect(asked).toHaveLength(3));
-    expect(asked).toEqual([
-      `删除"灰色围巾"？${note}`,
-      '取消准备？TA 不会知道。',
-      `从礼物墙删除"花"？${note}`,
-    ]);
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked).toEqual([`删除"灰色围巾"？${note}`, `从礼物墙删除"花"？${note}`]);
   });
 
   it('says why a write was refused and keeps the request ID for sending again', async () => {
@@ -457,17 +415,21 @@ describe('WishesPage', () => {
     stubApi({
       'GET /api/wishes': () =>
         Response.json(
-          view({ preparing: [gift({ status: 'preparing', revealed: null, giverId: ME.id })] }),
+          view({
+            wall: [gift({ authorId: ME.id, giverId: ME.id, receiverId: PARTNER.id })],
+          }),
         ),
+      ...anniversaries(),
     });
     renderAt('/wishes', routes);
-    openTab(await screen.findByRole('tab', { name: '悄悄准备' }));
+    openTab(await screen.findByRole('tab', { name: /礼物墙/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
     fireEvent.click(screen.getByRole('button', { name: '写卡片' }));
     fireEvent.paste(screen.getByRole('textbox', { name: '卡片' }), {
       clipboardData: { getData: () => '冬天**快乐**' },
     });
-    openTab(screen.getByRole('tab', { name: '礼物墙' }));
-    openTab(screen.getByRole('tab', { name: '悄悄准备' }));
+    openTab(screen.getByRole('tab', { name: '我的心愿' }));
+    openTab(screen.getByRole('tab', { name: /礼物墙/ }));
     expect(screen.getByRole('textbox', { name: '卡片' }).textContent).toBe('冬天**快乐**');
   });
 

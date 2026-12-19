@@ -489,21 +489,16 @@ describe.runIf(testDatabaseUrl)('有新内容', SLOW, () => {
     expect(await sends(b)).toHaveLength(1);
   });
 
-  it('[adr:email-reminders#1] lists wishes and shared pages as the entry dots do, never a gift in preparation', async () => {
+  it('[adr:email-reminders#1] lists wishes and shared pages as the entry dots do', async () => {
     const { a, b } = await couple();
-    const wish = routes.createWish.response.parse(
-      (
-        await send(b, 'POST', routes.createWish.path, {
-          requestId: randomUUID(),
-          name: '围巾',
-          link: null,
-          note: null,
-          want: null,
-        })
-      ).json(),
-    ).wish;
-    // A prepares a gift for B's wish: private to A, so nothing new for B.
-    await send(a, 'POST', routes.prepareGift.path, { requestId: randomUUID(), wishId: wish.id });
+    // B's own wish is nothing new for B.
+    await send(b, 'POST', routes.createWish.path, {
+      requestId: randomUUID(),
+      name: '围巾',
+      link: null,
+      note: null,
+      want: null,
+    });
     await round(0);
     await round(61);
     expect(mailsTo(b)).toHaveLength(0);

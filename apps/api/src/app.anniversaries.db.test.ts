@@ -332,25 +332,25 @@ describe.runIf(testDatabaseUrl)('anniversaries', () => {
     expect(alone.eitherSide).toMatchObject({ date: iso(aToday), own: met.eitherSide.own });
   });
 
-  it('[adr:partner-local-dates#5] a revealed gift is dated in the receiver’s date, else the revealer’s', async () => {
+  it('[adr:partner-local-dates#5] a gift put on the wall is dated in the receiver’s date, else the recorder’s', async () => {
     const { a, b } = await pair();
     await reportZone(a, AHEAD);
     await reportZone(b, BEHIND);
     const surprise = async (giver: Person, name: string) => {
-      const res = await send(giver, 'POST', routes.prepareGift.path, {
+      const res = await send(giver, 'POST', routes.recordGift.path, {
         requestId: randomUUID(),
-        wishId: null,
+        direction: 'given',
         name,
+        link: null,
+        date: null,
+        occasion: null,
+        anniversaryId: null,
       });
-      const gift = ok(res, (v) => routes.prepareGift.response.parse(v)).gift;
-      const revealed = await send(giver, 'POST', path(routes.revealGift.path, gift.id), {
-        requestId: randomUUID(),
-      });
-      return ok(revealed, (v) => routes.revealGift.response.parse(v)).gift;
+      return ok(res, (v) => routes.recordGift.response.parse(v)).gift;
     };
-    // B, behind, reveals to A, ahead: A's date.
+    // B, behind, records a gift to A, ahead: A's date.
     expect((await surprise(b, '花')).date).toBe(iso(todayIn(AHEAD)));
-    // A receiver who never reported: the revealer's date.
+    // A receiver who never reported: the recorder's date.
     const c = await sessions.signIn('C');
     const d = await sessions.signIn('D');
     const invited = await send(c, 'POST', routes.createInvitation.path, {
@@ -373,14 +373,17 @@ describe.runIf(testDatabaseUrl)('anniversaries', () => {
       day: 1,
     });
     const prepared = ok(
-      await send(b, 'POST', routes.prepareGift.path, {
+      await send(b, 'POST', routes.recordGift.path, {
         requestId: randomUUID(),
-        wishId: null,
+        direction: 'given',
         name: '花',
+        link: null,
+        date: null,
+        occasion: null,
+        anniversaryId: null,
       }),
-      (v) => routes.prepareGift.response.parse(v),
+      (v) => routes.recordGift.response.parse(v),
     ).gift;
-    await send(b, 'POST', path(routes.revealGift.path, prepared.id), { requestId: randomUUID() });
     const occasion = (body: object) =>
       send(a, 'PUT', path(routes.setGiftOccasion.path, prepared.id), {
         requestId: randomUUID(),

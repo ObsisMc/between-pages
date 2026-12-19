@@ -24,9 +24,9 @@
 | [unread-and-day-page](./2026-10-28-unread-and-day-page.md) | 未读按字判定、列表只计已成历史的文字，同一天的两篇日记上下排在一个页面里 | 已实现 | 领域 | 13/14 部分 |
 | [anniversaries](./2026-10-29-anniversaries.md) | 纪念日按公历每年重复，各自设提前多久提醒，可数在一起的天数，并与礼物和日记相连 | 已采纳 | 领域 | 6/7 部分 |
 | [meeting-plans](./2026-10-29-meeting-plans.md) | 见面计划记下每次见面的日期、地点与两张清单，首页倒数与见面日历都取自它，长期想做的事可以放进某次见面 | 已采纳 | 领域 | 0/8 未开始 |
-| [space-records](./2026-10-29-space-records.md) | 双人空间里的记录归空间、文字归作者，绑定期间才能操作，解绑后两人只读 | 已实现 | 领域 | 10/11 部分 |
+| [space-records](./2026-10-29-space-records.md) | 双人空间里的记录归空间、文字归作者，绑定期间才能操作，解绑后两人只读 | 已实现 | 领域 | 9/11 部分 |
 | [two-clocks](./2026-10-29-two-clocks.md) | 两地时间按浏览器时区自动显示对方当地时间，各自设一组作息算出今天都醒着的时段 | 已采纳 | 领域 | 5/6 部分 |
-| [wishes-and-gifts](./2026-10-29-wishes-and-gifts.md) | 心愿单让对方不用问就知道想要什么，送礼在揭晓前只有送的人看得到，揭晓后连同卡片进礼物墙 | 已实现 | 领域 | 9/9 已完成 |
+| [wishes-and-gifts](./2026-10-29-wishes-and-gifts.md) | 心愿单让对方不用问就知道想要什么，送礼在揭晓前只有送的人看得到，揭晓后连同卡片进礼物墙 | 已实现 | 领域 | 7/9 部分 |
 | [partner-local-dates](./2026-10-30-partner-local-dates.md) | 纪念日与礼物的日期以对方的当地日期为准，最后一天精确到小时 | 已实现 | 领域 | 4/5 部分 |
 | [opening-book-home](./2026-10-31-opening-book-home.md) | 主页以一本书的开篇呈现，两地时间与日记入口融入书页 | 已实现 | 领域 | 4/5 部分 |
 | [book-frontend-workspace](./2026-11-01-book-frontend-workspace.md) | 书页式前端以目录连接页面，日记用双页工作区和按日期连续浏览 | 已采纳 | 领域 | 8/9 部分 |
@@ -37,7 +37,7 @@
 | [soft-mascot](./2026-11-04-soft-mascot.md) | 团子改用视觉探索稿 32 号的柔软圆形，不再有手 | 已实现 | 领域 | 3/5 部分 |
 | [production-deployment](./2026-11-05-production-deployment.md) | 生产环境用 Docker 跑在现有服务器上，由现有 Caddy 接入，数据与开发环境完全分开 | 已实现 | 技术栈 | 7/11 部分 |
 | [email-reminders](./2026-11-17-email-reminders.md) | 对方的新内容一小时没读、纪念日到了提醒期、备份需要处理时，worker 经 Resend 发一封提醒邮件 | 已采纳 | 领域 | 13/14 部分 |
-| [google-copy-beyond-diaries](./2026-11-17-google-copy-beyond-diaries.md) | 每人的 Google Drive 也放共享页面、心愿单、礼物墙与纪念日，内容与本人在应用里看到的一致，未揭晓的礼物只进送的人自己的 Drive | 已实现 | 备份 | 12/12 已完成 |
+| [google-copy-beyond-diaries](./2026-11-17-google-copy-beyond-diaries.md) | 每人的 Google Drive 也放共享页面、心愿单、礼物墙与纪念日，内容与本人在应用里看到的一致，未揭晓的礼物只进送的人自己的 Drive | 已实现 | 备份 | 11/12 部分 |
 | [display-name](./2026-11-18-display-name.md) | 每人在设置里改自己的名字，两人看到同一个，改后处处现读，Drive 里 Together 下的 Doc 随之重写 | 已实现 | 领域 | 6/6 已完成 |
 | [in-app-invitation-by-email](./2026-11-18-in-app-invitation-by-email.md) | 邀请可以按对方的 Google 邮箱定向发出，对方用这个邮箱登录后在应用里看到并接受；不发邮件，发起方在接受前得不到关于对方的任何信号 | 已实现 | 领域 | 10/10 已完成 |
 | [installable-pwa](./2026-11-18-installable-pwa.md) | 应用可以装到 iPhone 主屏幕，离线也能打开并说明离线，图标上的角标提示未读，不做推送 | 已实现 | 技术栈 | 7/9 部分 |
@@ -51,7 +51,7 @@
 | [block-markers-always-hidden](./2026-12-07-block-markers-always-hidden.md) | 写作时块级格式的标记始终隐藏（Typora 式），行内格式仍只在光标处露出 | 已实现 | 领域 | 6/6 已完成 |
 | [phone-toolbar-on-demand](./2026-12-07-phone-toolbar-on-demand.md) | 手机格式工具栏默认收起成一个按钮，只在键盘弹起时出现 | 已实现 | 领域 | 3/4 部分 |
 | [home-anniversary-countdown](./2026-12-09-home-anniversary-countdown.md) | 首页大字倒数最近的纪念日并列出 60 天内的其余纪念日，任一边到了那天就算当天，窗台随之摆小物件，偶尔有小动物来访 | 已实现 | 领域 | 10/10 已完成 |
-| [gift-ideas](./2026-12-18-gift-ideas.md) | 想送 TA 的东西记成一张两人都看得见的清单，与心愿单按礼物流向并排；去掉悄悄准备与私密记录 | 已采纳 | 领域 | 0/11 未开始 |
+| [gift-ideas](./2026-12-18-gift-ideas.md) | 想送 TA 的东西记成一张两人都看得见的清单，与心愿单按礼物流向并排；去掉悄悄准备与私密记录 | 已采纳 | 领域 | 9/11 部分 |
 | [google-doc-change-by-modified-time](./2026-12-18-google-doc-change-by-modified-time.md) | Doc 是否在 Google 被改过由 Drive 的修改时间判断，不再比存下的修订号；写入仍只在刚读到的修订上进行 | 已实现 | 备份 | 3/3 已完成 |
 | [wish-threads](./2026-12-18-wish-threads.md) | 心愿下面可以留言，两人用日记的协同内核一起写、各改各的字，收到后留言随礼物进礼物墙只读 | 已实现 | 领域 | 10/10 已完成 |
 <!-- adr-index:end -->

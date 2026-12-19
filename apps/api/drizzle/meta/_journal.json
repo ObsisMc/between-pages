@@ -120,6 +120,13 @@
       "when": 1797564546873,
       "tag": "0016_wish_threads",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797650276906,
+      "tag": "0017_drop_private_records",
+      "breakpoints": true
     }
   ]
 }

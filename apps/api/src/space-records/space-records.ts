@@ -14,8 +14,8 @@ import type { Tx } from '../store/store.ts';
 // The rules every space feature beyond the diary shares (space-records ADR). Feature
 // services write only through `write`, which checks membership and the open binding (D2,
 // D5) and appends history in the same transaction (D4, D6); it knows no feature. The
-// author check (D3) is `authorOnly`; private rows (D9) are filtered by `visibleTo` in every
-// read, here and in the feature stores.
+// author check (D3) is `authorOnly`. Both people see every record, change and action: none
+// is private (gift-ideas D6).
 
 export type { RecordRef };
 export type Refusal =
@@ -72,14 +72,9 @@ export type WriteContext = Membership & {
   periodId: string;
   unseen(refs: readonly RecordRef[]): Promise<Map<string, Unseen>>;
   /** History of the caller's own change; `request` makes a creation replayable. */
-  changed(
-    ref: RecordRef,
-    kind: 'create' | 'edit' | 'delete',
-    privateTo: string | null,
-    request?: Request,
-  ): Promise<void>;
+  changed(ref: RecordRef, kind: 'create' | 'edit' | 'delete', request?: Request): Promise<void>;
   /** History of an action whose current state the feature has just written on the record. */
-  acted(ref: RecordRef, kind: string, privateTo: string | null, request: Request): Promise<void>;
+  acted(ref: RecordRef, kind: string, request: Request): Promise<void>;
 };
 
 export const keyOf = (ref: RecordRef) => `${ref.type}:${ref.id}`;
@@ -91,8 +86,8 @@ export const requestDigest = (route: string, input: unknown): string =>
     .digest('base64url');
 
 /**
- * A second history row of one request (e.g. "我在准备" with the gift it creates) gets its
- * own request ID, derived so a replay finds the same one.
+ * A second history row of one request (e.g. "收到了" with the gift it creates) gets its own
+ * request ID, derived so a replay finds the same one.
  */
 export function derivedRequest(request: Request, step: string): Request {
   const hex = createHash('sha256').update(`${request.id}:${step}`).digest('hex');
@@ -206,22 +201,20 @@ export function createSpaceRecords(store: SpaceRecordStore) {
             ...base,
             periodId,
             unseen: (refs) => unseenOf(w, caller, base.spaceId, refs),
-            changed: (ref, kind, privateTo, req) =>
+            changed: (ref, kind, req) =>
               w.appendChange({
                 spaceId: base.spaceId,
                 ref,
                 kind,
                 actorId: caller,
-                privateTo,
                 ...(req ? { request: req } : {}),
               }),
-            acted: (ref, kind, privateTo, req) =>
+            acted: (ref, kind, req) =>
               w.appendAction({
                 spaceId: base.spaceId,
                 ref,
                 kind,
                 actorId: caller,
-                privateTo,
                 request: req,
               }),
           });
@@ -255,9 +248,8 @@ export function createSpaceRecords(store: SpaceRecordStore) {
 
     /**
      * Raises the caller's marks on records they had on screen (D8): each to the partner's
-     * change or action numbered `mark` among those visible to the caller, so one that
-     * arrived after the screen loaded stays unread. Allowed while unbound, since reading
-     * is; records the caller cannot see are ignored.
+     * change or action numbered `mark`, so one that arrived after the screen loaded stays
+     * unread. Allowed while unbound, since reading is; records of another space are ignored.
      */
     async seen(
       caller: string,

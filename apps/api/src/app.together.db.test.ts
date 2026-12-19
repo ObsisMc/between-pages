@@ -230,30 +230,6 @@ const createWish = async (who: Person, name: string) =>
       }),
     )
   ).wish;
-const prepare = async (giver: Person, wishId: string) =>
-  (
-    await ok<ResponseOf<'prepareGift'>>(
-      send(giver, 'POST', routes.prepareGift.path, { requestId: randomUUID(), wishId }),
-    )
-  ).gift;
-const card = async (giver: Person, giftId: string, expectedRevision: number | null, text: string) =>
-  (
-    await ok<ResponseOf<'saveGiftCard'>>(
-      send(giver, 'PUT', path(routes.saveGiftCard.path, giftId), { expectedRevision, text }),
-    )
-  ).gift;
-
-/** What a person's Drive and backup state look like, to compare before and after a step. */
-async function footprint(who: Person) {
-  const status = await backup(who);
-  return {
-    docs: docs(who).map((d) => ({ id: d.id, name: d.name, text: d.text, revision: d.revision })),
-    work: await workOf(who),
-    progress: status.progress,
-    events: status.events,
-  };
-}
-
 describe.runIf(testDatabaseUrl)('the Together copy', () => {
   it('[adr:google-copy-beyond-diaries#1] [adr:google-copy-beyond-diaries#4] writes a page into each Drive once its history point forms, in its authors colors', async () => {
     const { a, b } = await couple();
@@ -318,66 +294,6 @@ describe.runIf(testDatabaseUrl)('the Together copy', () => {
     await send(a, 'POST', routes.runBackup.path);
     while (await togetherNext(deps, new Date()));
     expect(docNamed(a, 'Wishes')!.text).toContain('围巾');
-  });
-
-  it('[adr:google-copy-beyond-diaries#2] a gift in preparation reaches only the giver, at every step until it is revealed', async () => {
-    const { a, b } = await couple();
-    const wish = await createWish(a, '灰色围巾');
-    await drain([a, b]);
-    const before = await footprint(a);
-    expect(docNamed(a, 'Wishes')!.text).toContain('灰色围巾');
-
-    // Each private step: the receiver's Docs, work, progress and problems stay the same.
-    const steps: [string, () => Promise<unknown>][] = [];
-    let giftId = '';
-    let revision = 0;
-    steps.push([
-      'prepare',
-      async () => {
-        giftId = (await prepare(b, wish.id)).id;
-      },
-    ]);
-    steps.push([
-      'write the card',
-      async () => {
-        revision = (await card(b, giftId, null, '生日快乐')).card!.revision;
-      },
-    ]);
-    steps.push(['edit the card', () => card(b, giftId, revision, '生日快乐，一直暖和')]);
-    for (const [, step] of steps) {
-      await step();
-      await together.intake(new Date(), [a.id, b.id]);
-      expect(await workOf(a)).toEqual([]);
-      await drain([a, b]);
-      expect(await footprint(a)).toEqual(before);
-    }
-    expect(docNamed(b, 'Gifts')!.text).toContain('准备中（还没揭晓，只在你的 Drive 里）');
-    expect(docNamed(b, 'Gifts')!.text).toContain('卡片（Bo 写）：生日快乐，一直暖和');
-    expect(docNamed(b, 'Wishes')!.text).toContain('灰色围巾  ♥♥♥  · 我在准备');
-
-    // Stopping: gone from the giver's section, and the receiver never had it.
-    await ok(send(b, 'POST', path(routes.deleteGift.path, giftId), { requestId: randomUUID() }));
-    await together.intake(new Date(), [a.id, b.id]);
-    expect(await workOf(a)).toEqual([]);
-    await drain([a, b]);
-    expect(await footprint(a)).toEqual(before);
-    expect(docNamed(b, 'Gifts')!.text).not.toContain('准备中');
-    expect(docNamed(b, 'Wishes')!.text).not.toContain('我在准备');
-
-    // Revealed: on both walls, with its card.
-    const again = await prepare(b, wish.id);
-    await card(b, again.id, null, '惊喜');
-    await drain([a, b]);
-    expect(await footprint(a)).toEqual(before);
-    await ok(send(b, 'POST', path(routes.revealGift.path, again.id), { requestId: randomUUID() }));
-    await drain([a, b]);
-    for (const who of [a, b]) {
-      const gifts = docNamed(who, 'Gifts')!.text;
-      expect(gifts).toContain('灰色围巾  Bo 送给 Ann');
-      expect(gifts).toContain('卡片（Bo 写）：惊喜');
-      expect(gifts).not.toContain('准备中');
-      expect(docNamed(who, 'Wishes')!.text).not.toContain('灰色围巾');
-    }
   });
 
   it('[adr:google-copy-beyond-diaries#3] writes each item into one Doc, and only when it changed', async () => {

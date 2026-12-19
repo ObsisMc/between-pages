@@ -80,6 +80,141 @@ describe.runIf(testDatabaseUrl)('database schema', () => {
     }
   });
 
+  it('[adr:gift-ideas#7] deletes every private record with its traces, and nothing the receiver could see', async () => {
+    const scratch = await scratchDatabase();
+    const database = createDb(scratch.url);
+    const run = (text: string, values: unknown[] = []) => database.pool.query(text, values);
+    try {
+      await migrate(database.db, { migrationsFolder: migrationsUpTo('0016_wish_threads') });
+      const [low, high] = [randomUUID(), randomUUID()].sort() as [string, string];
+      const [space, period] = [randomUUID(), randomUUID()];
+      const [wish, preparing, cancelled, revealed] = [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      ];
+      const [privateCard, revealedCard] = [randomUUID(), randomUUID()];
+      await run(`insert into users (id, display_name) values ($1, 'giver'), ($2, 'receiver')`, [
+        low,
+        high,
+      ]);
+      await run(`insert into spaces (id, user_low, user_high) values ($1, $2, $3)`, [
+        space,
+        low,
+        high,
+      ]);
+      await run(`insert into binding_periods (id, space_id) values ($1, $2)`, [period, space]);
+      await run(
+        `insert into google_connections (user_id, google_user_id, email, refresh_token, token_nonce, key_id, status)
+         values ($1, 'g-1', 'giver@example.com', '\\x00', '\\x00', 'k', 'active')`,
+        [low],
+      );
+      const record = `space_id, author_id, created_period_id`;
+      await run(`insert into wishes (id, ${record}, name) values ($1, $2, $3, $4, '围巾')`, [
+        wish,
+        space,
+        high,
+        period,
+      ]);
+      // The giver prepares a gift for the wish with a card, and cancels another; a third was revealed.
+      await run(
+        `insert into gifts (id, ${record}, private_to, giver_id, receiver_id, wish_id, name, status)
+         values ($1, $2, $3, $4, $3, $3, $5, $6, '围巾', 'preparing')`,
+        [preparing, space, low, period, high, wish],
+      );
+      await run(
+        `insert into gifts (id, ${record}, private_to, giver_id, receiver_id, name, status, deleted_at, deleted_by)
+         values ($1, $2, $3, $4, $3, $3, $5, '花', 'preparing', now(), $3)`,
+        [cancelled, space, low, period, high],
+      );
+      await run(
+        `insert into gifts (id, ${record}, giver_id, receiver_id, name, status, revealed_at, revealed_by, gift_date)
+         values ($1, $2, $3, $4, $3, $5, '书', 'revealed', now(), $3, '2026-12-01')`,
+        [revealed, space, low, period, high],
+      );
+      await run(
+        `insert into gift_cards (id, ${record}, private_to, gift_id, body) values ($1, $2, $3, $4, $3, $5, '悄悄写的')`,
+        [privateCard, space, low, period, preparing],
+      );
+      await run(
+        `insert into gift_cards (id, ${record}, gift_id, body) values ($1, $2, $3, $4, $5, '看得见的')`,
+        [revealedCard, space, low, period, revealed],
+      );
+      const history = (
+        table: string,
+        type: string,
+        id: string,
+        kind: string,
+        privateTo: string | null,
+      ) =>
+        run(
+          `insert into ${table} (space_id, record_type, record_id, kind, actor_id, private_to, request_id, request_digest)
+           values ($1, $2, $3, $4, $5, $6, gen_random_uuid(), 'x')`,
+          [space, type, id, kind, privateTo ?? high, privateTo],
+        );
+      await history('space_changes', 'wish', wish, 'create', null);
+      await history('space_changes', 'gift', preparing, 'create', low);
+      await history('space_changes', 'gift_card', privateCard, 'create', low);
+      await history('space_actions', 'wish', wish, 'prepare', low);
+      await history('space_actions', 'wish', wish, 'unprepare', low);
+      await history('space_changes', 'gift', revealed, 'create', null);
+      await run(
+        `insert into space_reads (user_id, space_id, record_type, record_id, seq)
+         values ($1, $2, 'gift', $3, 1), ($4, $2, 'wish', $5, 1)`,
+        [low, space, preparing, low, wish],
+      );
+      await run(
+        `insert into mail_marks (user_id, source, source_id) values ($1, 'gift_card', $2), ($3, 'wish', $4)`,
+        [low, privateCard, high, wish],
+      );
+      await run(
+        `insert into space_copy_outbox (space_id, record_type, record_id, private_to) values
+         ($1, 'gift', $2, $3), ($1, 'wish', $4, null)`,
+        [space, preparing, low, wish],
+      );
+      const counts = async () =>
+        (
+          await run(`select
+            (select count(*) from space_changes where record_type = 'wish')::int as wish_changes,
+            (select count(*) from space_changes where kind = 'delete')::int as deletions,
+            (select count(*) from space_reads where record_type = 'wish')::int as wish_reads,
+            (select count(*) from mail_marks where source = 'wish')::int as wish_marks`)
+        ).rows[0];
+      const before = await counts();
+
+      await runMigrations(scratch.url);
+
+      const left = await run(`select id, status from gifts order by name`);
+      expect(left.rows).toEqual([{ id: revealed, status: 'revealed' }]);
+      expect((await run(`select id, body from gift_cards`)).rows).toEqual([
+        { id: revealedCard, body: '看得见的' },
+      ]);
+      const gone = [preparing, cancelled, privateCard];
+      const traces = await run(
+        `select
+          (select count(*) from space_changes where record_id = any($1::uuid[]))::int as changes,
+          (select count(*) from space_actions)::int as actions,
+          (select count(*) from space_reads where record_id = any($1::uuid[]))::int as reads,
+          (select count(*) from mail_marks where source_id = any($2::text[]))::int as marks,
+          (select count(*) from space_copy_outbox where record_id = any($1::uuid[]))::int as outbox`,
+        [gone, gone],
+      );
+      expect(traces.rows[0]).toEqual({ changes: 0, actions: 0, reads: 0, marks: 0, outbox: 0 });
+      // What the receiver could see is as it was, and nobody gets a deletion note.
+      expect(await counts()).toEqual(before);
+      expect((await run(`select kind from wishes`)).rows).toEqual([{ kind: 'wish' }]);
+      // The giver's Wishes and Gifts Docs are written again (gift-ideas D8).
+      expect((await run(`select user_id, item from google_item_work order by item`)).rows).toEqual([
+        { user_id: low, item: 'gifts' },
+        { user_id: low, item: 'wishes' },
+      ]);
+    } finally {
+      await database.close();
+      await scratch.drop();
+    }
+  });
+
   it('adds the relationship tables to a database that already has users and diaries', async () => {
     const scratch = await scratchDatabase();
     const older = migrationsUpTo('0002_personal_diaries');

@@ -2,9 +2,9 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { devLogin } from './login.ts';
 
 // Wishes and gifts through the real stack (wishes-and-gifts acceptance, space-records D8):
-// A wishes, B sees it as new and the entry dot goes out once B has seen it; B prepares a
-// gift and writes a card, which A cannot notice; B reveals it and A finds gift and card on
-// the wall. Names carry the browser and a per-run suffix, so projects and reruns stay apart.
+// A wishes, B sees it as new and the entry dot goes out once B has seen it; A receives it,
+// B writes the card on the wall and A finds gift and card there. Names carry the browser
+// and a per-run suffix, so projects and reruns stay apart.
 const run = Date.now().toString(36);
 
 // Contexts opened with browser.newContext() outlive the test on the worker's browser, and
@@ -35,7 +35,7 @@ async function openContents(page: Page) {
 const entry = (page: Page) => page.getByRole('menuitem', { name: /心愿与礼物/ });
 const entryDot = (page: Page) => entry(page).getByRole('img', { name: '有新内容' });
 
-test('[adr:wishes-and-gifts#2] [adr:wishes-and-gifts#4] [adr:wishes-and-gifts#5] a surprise stays hidden until it is revealed with its card', async ({
+test('[adr:space-records#9] [adr:gift-ideas#4] a wish is new for the partner, then on the wall with the giver’s card', async ({
   browser,
   browserName,
 }) => {
@@ -84,42 +84,34 @@ test('[adr:wishes-and-gifts#2] [adr:wishes-and-gifts#4] [adr:wishes-and-gifts#5]
   await openContents(b);
   await expect(entryDot(b)).toHaveCount(0);
 
-  await b.goto('/wishes');
+  // A receives the wish: it leaves A's list for the wall as a gift from B.
   await a.reload();
   await a.getByRole('tab', { name: '我的心愿' }).click();
-  await expect(a.getByText('灰色围巾')).toBeVisible();
-  // Every tab is in the page, hidden or not, so its text covers all four lists.
-  const before = await a.locator('main').textContent();
-  await wish.getByRole('button', { name: '我在准备' }).click();
-  await expect(wish.getByText('你在准备')).toBeVisible();
-  await wish.getByRole('button', { name: '写卡片、揭晓' }).click();
-  await expect(b.getByRole('tab', { name: '悄悄准备', selected: true })).toBeVisible();
-  const preparing = b.locator('li.gift.preparing', { hasText: '灰色围巾' });
-  await preparing.getByRole('button', { name: '写卡片' }).click();
+  await a
+    .locator('li.wish', { hasText: '灰色围巾' })
+    .getByRole('button', { name: '收到了' })
+    .click();
+  await expect(a.locator('li.wish')).toHaveCount(0);
+
+  // Only the giver writes the card, under "修改" on the wall.
+  await b.goto('/wishes');
+  await b.getByRole('tab', { name: /礼物墙/ }).click();
+  const onWall = b.locator('li.gift', { hasText: '灰色围巾' });
+  await expect(onWall.getByText(`我送给 ${name('a')}`)).toBeVisible();
+  await onWall.getByRole('button', { name: '修改' }).click();
+  await onWall.getByRole('button', { name: '写卡片' }).click();
   // [adr:markdown-formatting#2] FMT-11: the card is written as the diary is, kept as the
   // Markdown typed and shown formatted, one line per line.
-  await preparing.getByLabel('卡片').click();
+  await onWall.getByLabel('卡片').click();
   await b.keyboard.type('冬天**快乐**');
   await b.keyboard.press('Enter');
   await b.keyboard.type('- 围巾');
   await b.keyboard.press('Enter');
   await b.keyboard.type('手套');
-  await preparing.getByRole('button', { name: '保存卡片' }).click();
-  const card = preparing.locator('blockquote');
+  await onWall.getByRole('button', { name: '保存卡片' }).click();
+  const card = onWall.locator('blockquote');
   await expect(card.locator('.md-strong')).toHaveText('快乐');
   await expect(card.locator('.md-line')).toContainText(['冬天快乐', '围巾', '手套']);
-
-  // [adr:wishes-and-gifts#2] A's page and entry are exactly as before.
-  await a.reload();
-  await a.getByRole('tab', { name: '我的心愿' }).click();
-  await expect(a.getByText('灰色围巾')).toBeVisible();
-  expect(await a.locator('main').textContent()).toBe(before);
-  await a.goto('/');
-  await openContents(a);
-  await expect(entryDot(a)).toHaveCount(0);
-
-  await preparing.getByRole('button', { name: '揭晓' }).click();
-  await expect(b.locator('li.gift.preparing')).toHaveCount(0);
 
   await a.goto('/');
   await openContents(a);
@@ -130,6 +122,4 @@ test('[adr:wishes-and-gifts#2] [adr:wishes-and-gifts#4] [adr:wishes-and-gifts#5]
   await expect(gift.getByText(`${name('b')} 送给我`)).toBeVisible();
   await expect(gift.getByText('冬天快乐')).toBeVisible();
   await expect(gift.locator('.md-bullet')).toContainText(['围巾', '手套']);
-  // The wish left A's list for the wall.
-  await expect(a.locator('li.wish')).toHaveCount(0);
 });

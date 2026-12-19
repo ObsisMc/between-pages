@@ -805,7 +805,6 @@ export class LockedDocument extends DiaryQueries {
       spaceId: page.spaceId,
       recordType,
       recordId: id,
-      privateTo: null,
     });
     const partner = page.participants.find((p) => p !== writer)!;
     const [last] = await this.tx

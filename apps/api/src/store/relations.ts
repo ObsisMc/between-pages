@@ -338,7 +338,6 @@ export class LockedRelations extends RelationQueries {
       spaceId,
       recordType: null,
       recordId: null,
-      privateTo: null,
     });
   }
 

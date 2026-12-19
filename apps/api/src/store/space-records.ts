@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne, or, sql, type Column, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { bindingPeriods, spaceActions, spaceChanges, spaceReads, spaces } from '../db/schema.ts';
 import type { Tx } from './store.ts';
@@ -24,13 +24,6 @@ export type HistoryRow = {
 export type RequestHit = { recordType: string; recordId: string; digest: string };
 
 const key = (type: string, id: string) => `${type}:${id}`;
-
-/**
- * Rows a viewer may see: shared ones and those private to them (D9). Every read of a
- * record, change or action goes through this, for feature tables too.
- */
-export const visibleTo = (privateTo: Column, viewer: string): SQL =>
-  or(isNull(privateTo), eq(privateTo, viewer))!;
 
 /** Reads inside one transaction: a snapshot under `read`, the writer's view under `write`. */
 export class SpaceRecordQueries {
@@ -78,13 +71,7 @@ export class SpaceRecordQueries {
         committedAt: spaceChanges.committedAt,
       })
       .from(spaceChanges)
-      .where(
-        and(
-          eq(spaceChanges.spaceId, spaceId),
-          inArray(spaceChanges.recordId, ids),
-          visibleTo(spaceChanges.privateTo, viewer),
-        ),
-      );
+      .where(and(eq(spaceChanges.spaceId, spaceId), inArray(spaceChanges.recordId, ids)));
     const actions = await this.tx
       .select({
         seq: spaceActions.seq,
@@ -95,13 +82,7 @@ export class SpaceRecordQueries {
         committedAt: spaceActions.committedAt,
       })
       .from(spaceActions)
-      .where(
-        and(
-          eq(spaceActions.spaceId, spaceId),
-          inArray(spaceActions.recordId, ids),
-          visibleTo(spaceActions.privateTo, viewer),
-        ),
-      );
+      .where(and(eq(spaceActions.spaceId, spaceId), inArray(spaceActions.recordId, ids)));
     return [
       ...changes.map((r) => ({ ...r, source: 'change' as const })),
       ...actions.map((r) => ({ ...r, source: 'action' as const })),
@@ -140,7 +121,6 @@ export class SpaceRecordQueries {
           eq(spaceChanges.kind, 'delete'),
           ne(spaceChanges.actorId, viewer),
           inArray(spaceChanges.recordType, [...types]),
-          visibleTo(spaceChanges.privateTo, viewer),
         ),
       );
     return rows;
@@ -214,7 +194,6 @@ export class SpaceRecordWrites extends SpaceRecordQueries {
     ref: RecordRef;
     kind: 'create' | 'edit' | 'delete';
     actorId: string;
-    privateTo: string | null;
     request?: { id: string; digest: string };
   }): Promise<void> {
     await this.tx.insert(spaceChanges).values({
@@ -223,7 +202,6 @@ export class SpaceRecordWrites extends SpaceRecordQueries {
       recordId: row.ref.id,
       kind: row.kind,
       actorId: row.actorId,
-      privateTo: row.privateTo,
       requestId: row.request?.id ?? null,
       requestDigest: row.request?.digest ?? null,
     });
@@ -235,7 +213,6 @@ export class SpaceRecordWrites extends SpaceRecordQueries {
     ref: RecordRef;
     kind: string;
     actorId: string;
-    privateTo: string | null;
     request: { id: string; digest: string };
   }): Promise<void> {
     await this.tx.insert(spaceActions).values({
@@ -244,7 +221,6 @@ export class SpaceRecordWrites extends SpaceRecordQueries {
       recordId: row.ref.id,
       kind: row.kind,
       actorId: row.actorId,
-      privateTo: row.privateTo,
       requestId: row.request.id,
       requestDigest: row.request.digest,
     });
@@ -253,14 +229,13 @@ export class SpaceRecordWrites extends SpaceRecordQueries {
 
   /**
    * Every change and action also queues the space's Google copy, in the same transaction
-   * and with the same `private_to` (google-copy-beyond-diaries 技术设计, invariant 8).
+   * (google-copy-beyond-diaries 技术设计, invariant 8).
    */
-  private copied(row: { spaceId: string; ref: RecordRef; privateTo: string | null }) {
+  private copied(row: { spaceId: string; ref: RecordRef }) {
     return registerSpaceCopy(this.tx, {
       spaceId: row.spaceId,
       recordType: row.ref.type,
       recordId: row.ref.id,
-      privateTo: row.privateTo,
     });
   }
 
