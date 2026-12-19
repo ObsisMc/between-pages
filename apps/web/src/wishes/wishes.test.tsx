@@ -68,6 +68,24 @@ const view = (over: object = {}) => ({
   ...over,
 });
 const routes = [{ path: '/wishes', element: <WishesPage /> }];
+const spaces = () =>
+  Response.json({
+    spaces: [
+      {
+        id: '0e0e0e0e-0000-4000-8000-000000000009',
+        createdAt: AT,
+        state: 'active',
+        participants: [
+          { user: ME, authorSlot: 1 },
+          { user: PARTNER, authorSlot: 2 },
+        ],
+      },
+    ],
+  });
+/** The API, with the space's people every page load asks for (author colors). */
+const stub = (handlers: Parameters<typeof stubApi>[0]) =>
+  stubApi({ 'GET /api/spaces': spaces, ...handlers });
+
 const ZONE = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
 const anniversariesPath = `GET /api/anniversaries?timezone=${ZONE}`;
 /** The space's anniversaries, for the occasion choice. */
@@ -121,24 +139,11 @@ const threadState = (over: object = {}, bindings: object[] = []) => ({
   bindings,
   ...over,
 });
-const spaces = () =>
-  Response.json({
-    spaces: [
-      {
-        id: '0e0e0e0e-0000-4000-8000-000000000009',
-        participants: [
-          { user: ME, authorSlot: 1 },
-          { user: PARTNER, authorSlot: 2 },
-        ],
-      },
-    ],
-  });
 /** The page with a live editor available: a socket, locks and the space's people. */
 function withEditor(api: Record<string, (init: RequestInit) => Response | Promise<Response>>) {
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('navigator', { locks: stubLocks() });
-  stubApi({
-    'GET /api/spaces': spaces,
+  stub({
     'POST /api/space/seen': () => Response.json({ recorded: true }),
     'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
     ...anniversaries(),
@@ -149,15 +154,14 @@ const editable = () => document.querySelector('.ProseMirror')?.getAttribute('con
 
 describe('WishesPage', () => {
   it('[adr:wishes-and-gifts#8] loads the preview image without a referrer, falling back to the site name', async () => {
-    stubApi({ 'GET /api/wishes': () => Response.json(view({ theirs: [wish()] })) });
+    stub({ 'GET /api/wishes': () => Response.json(view({ theirs: [wish()] })) });
     renderAt('/wishes', routes);
-    const image = (await screen.findByText('羊毛围巾')).closest('a')!.querySelector('img')!;
+    await screen.findByText('羊毛围巾');
+    const image = document.querySelector('li.wish img')!;
     expect(image.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(image.getAttribute('src')).toBe('https://img.example/s.jpg');
     fireEvent.error(image);
-    await waitFor(() =>
-      expect(screen.getByText('羊毛围巾').closest('a')!.querySelector('img')).toBeNull(),
-    );
+    await waitFor(() => expect(document.querySelector('li.wish img')).toBeNull());
     expect(screen.getByText('小店')).toBeDefined();
     expect(screen.getByRole('img', { name: '想要程度 4/5' })).toBeDefined();
   });
@@ -168,7 +172,7 @@ describe('WishesPage', () => {
       void init;
       return Response.json({ recorded: true });
     });
-    stubApi({
+    stub({
       'GET /api/wishes': () => Response.json(view({ theirs: [wish({ unread: 'new', mark: 1 })] })),
       'POST /api/space/seen': reported,
       'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
@@ -186,7 +190,7 @@ describe('WishesPage', () => {
   });
 
   it('[adr:space-records#7] shows a note for a deleted record the caller had acted on', async () => {
-    stubApi({
+    stub({
       'GET /api/wishes': () =>
         Response.json(
           view({
@@ -209,16 +213,36 @@ describe('WishesPage', () => {
   });
 
   it('[adr:wishes-and-gifts#9] is read-only after unbinding: a notice and no writing controls', async () => {
-    stubApi({
+    stub({
       'GET /api/wishes': () =>
-        Response.json(view({ readOnly: true, mine: [wish({ authorId: ME.id })], wall: [gift()] })),
+        Response.json(
+          view({
+            readOnly: true,
+            mine: [wish({ authorId: ME.id })],
+            theirs: [wish({ id: '0b0b0b0b-0000-4000-8000-000000000007' })],
+            ideasTheirs: [
+              wish({ id: '0b0b0b0b-0000-4000-8000-000000000008', kind: 'idea', want: null }),
+            ],
+            wall: [gift()],
+          }),
+        ),
       ...anniversaries(),
     });
     renderAt('/wishes', routes);
     expect(await screen.findByText('已解绑，记录只读')).toBeDefined();
-    for (const tab of ['我的心愿', '礼物墙']) {
+    for (const tab of ['给 bo', '给我', '礼物墙']) {
       openTab(screen.getByRole('tab', { name: tab }));
-      for (const name of ['许个愿', '收到了', '编辑', '删除', '修改'])
+      for (const name of [
+        '许个愿',
+        '记个想送的',
+        '收到了',
+        '送出了',
+        '编辑',
+        '删除',
+        '修改',
+        '记一份礼物',
+        '3 颗心',
+      ])
         expect(screen.queryByRole('button', { name })).toBeNull();
     }
     expect(screen.getByText('花')).toBeDefined();
@@ -231,7 +255,7 @@ describe('WishesPage', () => {
       asked.push(message);
       return false;
     });
-    stubApi({
+    stub({
       'GET /api/wishes': () =>
         Response.json(
           view({
@@ -244,7 +268,7 @@ describe('WishesPage', () => {
     });
     renderAt('/wishes', routes);
     const note = '已经备份到对方 Google Drive 的内容不会因此删除。';
-    openTab(await screen.findByRole('tab', { name: '我的心愿' }));
+    openTab(await screen.findByRole('tab', { name: '给我' }));
     // Asking whether the partner wrote in a thread comes first (wish-threads D6).
     fireEvent.click(await screen.findByRole('button', { name: '删除' }));
     await waitFor(() => expect(asked).toHaveLength(1));
@@ -252,13 +276,13 @@ describe('WishesPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '修改' }));
     fireEvent.click(await screen.findByRole('button', { name: '删除' }));
     await waitFor(() => expect(asked).toHaveLength(2));
-    expect(asked).toEqual([`删除"灰色围巾"？${note}`, `从礼物墙删除"花"？${note}`]);
+    expect(asked).toEqual([`删除心愿"灰色围巾"？${note}`, `从礼物墙删除"花"？${note}`]);
   });
 
   it('says why a write was refused and keeps the request ID for sending again', async () => {
     const bodies: string[] = [];
     let attempts = 0;
-    stubApi({
+    stub({
       'GET /api/wishes': () => Response.json(view({ mine: [wish({ authorId: ME.id })] })),
       'POST /api/wishes/0b0b0b0b-0000-4000-8000-000000000001/received': (init) => {
         bodies.push(init!.body as string);
@@ -270,7 +294,7 @@ describe('WishesPage', () => {
       'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
     });
     renderAt('/wishes', routes);
-    openTab(await screen.findByRole('tab', { name: '我的心愿' }));
+    openTab(await screen.findByRole('tab', { name: '给我' }));
     fireEvent.click(await screen.findByRole('button', { name: '收到了' }));
     expect((await screen.findByRole('alert')).textContent).toBe('已解绑，记录只读');
     fireEvent.click(screen.getByRole('button', { name: '收到了' }));
@@ -281,7 +305,7 @@ describe('WishesPage', () => {
   it('[adr:anniversaries#6] filters the gift wall by who gave it and by occasion, a deleted anniversary by the name the gift kept', async () => {
     const MET = '0d0d0d0d-0000-4000-8000-000000000001';
     const GONE = '0d0d0d0d-0000-4000-8000-000000000002';
-    stubApi({
+    stub({
       'GET /api/wishes': () =>
         Response.json(
           view({
@@ -379,17 +403,18 @@ describe('WishesPage', () => {
     expect(screen.queryByText('信')).toBeNull();
   });
 
-  it('[adr:digital-paper-interface#2] adds a wish from its dialog, keeping what was typed when closed unsent, then shows my list', async () => {
+  it('[adr:digital-paper-interface#2] adds a wish from its dialog, keeping what was typed when closed unsent, from its own list', async () => {
     const created = vi.fn((init: RequestInit | undefined) => {
       void init;
       return Response.json({ wish: wish({ authorId: ME.id }) });
     });
-    stubApi({
+    stub({
       'GET /api/wishes': () => Response.json(view()),
       'POST /api/wishes': created,
       'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
     });
     renderAt('/wishes', routes);
+    openTab(await screen.findByRole('tab', { name: '给我' }));
     fireEvent.click(await screen.findByRole('button', { name: '许个愿' }));
     let dialog = screen.getByRole('dialog', { name: '许个愿' });
     fireEvent.change(within(dialog).getByLabelText('名称'), { target: { value: '灰色围巾' } });
@@ -402,17 +427,15 @@ describe('WishesPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '许个愿' }));
     await waitFor(() => expect(created).toHaveBeenCalled());
     expect(JSON.parse(created.mock.calls[0]![0]!.body as string)).toMatchObject({
+      kind: 'wish',
       name: '灰色围巾',
       want: 3,
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByRole('tab', { name: '我的心愿' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
   });
 
   it('[adr:digital-paper-interface#2] keeps a half-written card across tab switches', async () => {
-    stubApi({
+    stub({
       'GET /api/wishes': () =>
         Response.json(
           view({
@@ -428,7 +451,7 @@ describe('WishesPage', () => {
     fireEvent.paste(screen.getByRole('textbox', { name: '卡片' }), {
       clipboardData: { getData: () => '冬天**快乐**' },
     });
-    openTab(screen.getByRole('tab', { name: '我的心愿' }));
+    openTab(screen.getByRole('tab', { name: '给我' }));
     openTab(screen.getByRole('tab', { name: /礼物墙/ }));
     expect(screen.getByRole('textbox', { name: '卡片' }).textContent).toBe('冬天**快乐**');
   });
@@ -436,7 +459,7 @@ describe('WishesPage', () => {
   it('marks the tabs holding something new, and jumps into the tab of the first one', async () => {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
-    stubApi({
+    stub({
       'GET /api/wishes': () => Response.json(view({ wall: [gift({ unread: 'new', mark: 1 })] })),
       'POST /api/space/seen': () => Response.json({ recorded: true }),
       'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
@@ -446,7 +469,7 @@ describe('WishesPage', () => {
     const wall = await screen.findByRole('tab', { name: /礼物墙/ });
     expect(within(wall).getByRole('img', { name: '有新内容' })).toBeDefined();
     expect(
-      within(screen.getByRole('tab', { name: /的心愿/, selected: true })).queryByRole('img'),
+      within(screen.getByRole('tab', { name: /给 bo/, selected: true })).queryByRole('img'),
     ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '跳到第一处' }));
     expect(wall.getAttribute('aria-selected')).toBe('true');
@@ -487,7 +510,7 @@ describe('WishesPage', () => {
       'POST /api/space/seen': seen,
     });
     renderAt('/wishes', routes);
-    const mine = await screen.findByRole('tab', { name: /我的心愿/ });
+    const mine = await screen.findByRole('tab', { name: /给我/ });
     expect(within(mine).getByRole('img', { name: '有新内容' })).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: '跳到第一处' }));
     expect(mine.getAttribute('aria-selected')).toBe('true');
@@ -578,9 +601,310 @@ describe('WishesPage', () => {
     });
     renderAt('/wishes', routes);
     await screen.findByText(/bo 删了"旧围巾"（你留过言）/);
-    openTab(screen.getByRole('tab', { name: /我的心愿/ }));
+    openTab(screen.getByRole('tab', { name: /给我/ }));
     fireEvent.click(screen.getByRole('button', { name: '删除' }));
     await waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(confirm.mock.calls[0]![0]).toContain('TA 在这里留的言也会一起消失');
+  });
+  // Gift ideas (gift-ideas ADR): a list per kind and flow (D9), hearts by the receiver (D2),
+  // "收到了" by the receiver and "送出了" by the giver (D3), and "记一份礼物" (D4).
+  const idea = (over: object = {}) =>
+    wish({
+      id: '0b0b0b0b-0000-4000-8000-000000000009',
+      kind: 'idea',
+      name: '香薰',
+      note: '冬天点\n买大瓶的',
+      want: null,
+      link: null,
+      preview: null,
+      ...over,
+    });
+
+  it('[adr:gift-ideas#11] puts each kind on its own list in its flow, with counts and new marks on the phone switch', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    stub({
+      'GET /api/wishes': () =>
+        Response.json(
+          view({
+            theirs: [wish()],
+            ideasMine: [idea({ authorId: ME.id })],
+            mine: [
+              wish({
+                id: '0b0b0b0b-0000-4000-8000-000000000003',
+                authorId: ME.id,
+                name: '书',
+                unread: 'acted',
+                mark: 2,
+              }),
+            ],
+            ideasTheirs: [
+              idea({ id: '0b0b0b0b-0000-4000-8000-000000000004', unread: 'new', mark: 3 }),
+            ],
+          }),
+        ),
+      'POST /api/space/seen': () => Response.json({ recorded: true }),
+      'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+      ...anniversaries(),
+    });
+    renderAt('/wishes', routes);
+    const theirs = await screen.findByRole('region', { name: 'bo 想要的' });
+    const giving = screen.getByRole('region', { name: '我想送 bo 的' });
+    expect(within(theirs).getByText('灰色围巾')).toBeDefined();
+    expect(within(theirs).queryByText('香薰')).toBeNull();
+    expect(within(giving).getByText('香薰')).toBeDefined();
+    // Each list has its own new-item button, only on the caller's side.
+    expect(within(giving).getByRole('button', { name: '记个想送的' })).toBeDefined();
+    expect(within(theirs).queryByRole('button', { name: /许个愿|记个想送的/ })).toBeNull();
+    // The phone switch: counts, and the dot where something is new.
+    const toMe = screen.getByRole('tab', { name: /给我/ });
+    expect(within(toMe).getByRole('img', { name: '有新内容' })).toBeDefined();
+    const segment = screen.getByRole('radio', { name: /TA 想送的/, hidden: true });
+    // Something new on both pages: the switch rests on the first, and the jump moves it.
+    expect(segment.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: '跳到第一处' }));
+    expect(toMe.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '下一处' }));
+    const panel = screen.getByRole('tabpanel', { name: /给我/ });
+    expect(segment.textContent).toContain('TA 想送的 1');
+    expect(within(segment).getByRole('img', { name: '有新内容' })).toBeDefined();
+    expect(segment.getAttribute('aria-checked')).toBe('true');
+    expect(within(panel).getByRole('radio', { name: /我想要的/ }).textContent).toContain(
+      '我想要的 1',
+    );
+    // The other list is out of sight on a phone only.
+    expect(within(panel).getByRole('region', { name: '我想要的' }).className.split(' ')).toEqual(
+      expect.arrayContaining(['hidden', 'md:block']),
+    );
+  });
+
+  it('[adr:gift-ideas#11] marks each item on its left, on a phone too: its picture, else a gift in its author’s ink', async () => {
+    stub({
+      'GET /api/wishes': () =>
+        Response.json(view({ theirs: [wish()], ideasMine: [idea({ authorId: ME.id })] })),
+      ...anniversaries(),
+    });
+    renderAt('/wishes', routes);
+    const theirs = await screen.findByRole('region', { name: 'bo 想要的' });
+    const picture = within(theirs).getByRole('listitem').firstElementChild!;
+    expect(picture.querySelector('img')?.getAttribute('src')).toBe('https://img.example/s.jpg');
+    const giving = screen.getByRole('region', { name: '我想送 bo 的' });
+    const mark = () => within(giving).getByRole('listitem').firstElementChild!;
+    expect(mark().querySelector('svg')).not.toBeNull();
+    // The ink comes with the space's people, which load beside the lists.
+    await waitFor(() =>
+      expect(mark().getAttribute('class')!.split(' ')).toContain('text-author-1'),
+    );
+    expect(mark().getAttribute('class')!.split(' ')).not.toContain('hidden');
+  });
+
+  it('[adr:gift-ideas#2] lets the receiver set an idea’s hearts, and shows its author who set them', async () => {
+    const wanted = vi.fn((init: RequestInit | undefined) => {
+      void init;
+      return Response.json({ wish: idea({ want: 3 }) });
+    });
+    stub({
+      'GET /api/wishes': () =>
+        Response.json(
+          view({
+            ideasTheirs: [idea()],
+            ideasMine: [
+              idea({
+                id: '0b0b0b0b-0000-4000-8000-000000000005',
+                authorId: ME.id,
+                want: 2,
+                name: '围巾',
+              }),
+            ],
+          }),
+        ),
+      [`POST /api/wishes/${idea().id}/want`]: wanted,
+      'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+    });
+    renderAt('/wishes', routes);
+    const giving = await screen.findByRole('region', { name: '我想送 bo 的' });
+    expect(within(giving).getByText(/bo 点了/)).toBeDefined();
+    expect(within(giving).getByRole('img', { name: '想要程度 2/5' })).toBeDefined();
+    expect(within(giving).queryByRole('button', { name: '3 颗心' })).toBeNull();
+    openTab(screen.getByRole('tab', { name: '给我' }));
+    const offered = screen.getByRole('region', { name: 'bo 想送我的' });
+    // The first line of the note, the rest a tap away.
+    expect(within(offered).queryByText('买大瓶的')).toBeNull();
+    fireEvent.click(within(offered).getByRole('button', { name: '展开' }));
+    expect(within(offered).getByText(/买大瓶的/)).toBeDefined();
+    fireEvent.click(within(offered).getByRole('button', { name: '3 颗心' }));
+    await waitFor(() => expect(wanted).toHaveBeenCalled());
+    expect(JSON.parse(wanted.mock.calls[0]![0]!.body as string)).toMatchObject({ want: 3 });
+    expect(within(offered).queryByRole('button', { name: '编辑' })).toBeNull();
+  });
+
+  it('[adr:gift-ideas#2] sends the same hearts again under a request whose answer was lost, other hearts as a new one', async () => {
+    const sent: { requestId: string; want: number }[] = [];
+    stub({
+      'GET /api/wishes': () => Response.json(view({ ideasTheirs: [idea()] })),
+      [`POST /api/wishes/${idea().id}/want`]: (init) => {
+        sent.push(JSON.parse(init!.body as string));
+        throw new TypeError('the answer was lost');
+      },
+      'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+    });
+    renderAt('/wishes', routes);
+    openTab(await screen.findByRole('tab', { name: '给我' }));
+    const offered = screen.getByRole('region', { name: 'bo 想送我的' });
+    const tap = async (hearts: number) => {
+      fireEvent.click(within(offered).getByRole('button', { name: `${hearts} 颗心` }));
+      await waitFor(() =>
+        expect(within(offered).getByRole('button', { name: `${hearts} 颗心` })).toHaveProperty(
+          'disabled',
+          false,
+        ),
+      );
+    };
+    await tap(3);
+    await tap(3);
+    await tap(4);
+    expect(sent.map((s) => s.want)).toEqual([3, 3, 4]);
+    expect(sent[1]!.requestId).toBe(sent[0]!.requestId);
+    expect(sent[2]!.requestId).not.toBe(sent[0]!.requestId);
+  });
+
+  it('[adr:gift-ideas#11] rests the phone switch on what is new in the fresh answer, not in the one cached from before', async () => {
+    let theirs: object[] = [];
+    stub({
+      'GET /api/wishes': () => Response.json(view({ ideasTheirs: theirs })),
+      'POST /api/space/seen': () => Response.json({ recorded: true }),
+      'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+      ...anniversaries(),
+    });
+    const { router } = renderAt('/wishes', [...routes, { path: '/away', element: <p>away</p> }]);
+    openTab(await screen.findByRole('tab', { name: '给我' }));
+    await act(() => router.navigate('/away'));
+    theirs = [idea({ unread: 'new', mark: 1 })];
+    await act(() => router.navigate('/wishes'));
+    openTab(await screen.findByRole('tab', { name: '给我' }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('radio', { name: /TA 想送的 1/, hidden: true })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+  });
+
+  it('[adr:gift-ideas#3] tells a wall gift off a list goes back to it, and says nothing of its thread going', async () => {
+    const asked: string[] = [];
+    vi.spyOn(window, 'confirm').mockImplementation((message) => {
+      asked.push(String(message));
+      return false;
+    });
+    stub({
+      'GET /api/wishes': () =>
+        Response.json(
+          view({
+            wall: [
+              gift({
+                authorId: ME.id,
+                giverId: ME.id,
+                receiverId: PARTNER.id,
+                wishId: wish().id,
+                thread: { id: '0d0d0d0d-0000-4000-8000-000000000001', unread: null, mark: 0 },
+              }),
+            ],
+          }),
+        ),
+      'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+      ...anniversaries(),
+    });
+    renderAt('/wishes', routes);
+    openTab(await screen.findByRole('tab', { name: /礼物墙/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '修改' }));
+    fireEvent.click(await screen.findByRole('button', { name: '删除' }));
+    expect(asked).toEqual([
+      '从礼物墙删除"花"？它会带着留言回到原来的清单上。已经备份到对方 Google Drive 的内容不会因此删除。',
+    ]);
+  });
+
+  it('[adr:wishes-and-gifts#8] shows an item’s new picture after its old one failed to load', async () => {
+    let image = 'https://img.example/s.jpg';
+    stub({
+      'GET /api/wishes': () =>
+        Response.json(view({ theirs: [wish({ preview: { ...wish().preview, image } })] })),
+      ...anniversaries(),
+    });
+    const { client } = renderAt('/wishes', routes);
+    const theirs = await screen.findByRole('region', { name: 'bo 想要的' });
+    fireEvent.error(within(theirs).getByRole('listitem').querySelector('img')!);
+    await waitFor(() =>
+      expect(within(theirs).getByRole('listitem').querySelector('img')).toBeNull(),
+    );
+    image = 'https://img.example/new.jpg';
+    await act(() => client.invalidateQueries({ queryKey: ['wishes'] }));
+    await waitFor(() =>
+      expect(within(theirs).getByRole('listitem').querySelector('img')?.getAttribute('src')).toBe(
+        image,
+      ),
+    );
+  });
+
+  it('[adr:gift-ideas#3] offers "送出了" to the giver and "收到了" to the receiver of each kind', async () => {
+    const given = vi.fn(() => Response.json({ giftId: gift().id }));
+    stub({
+      'GET /api/wishes': () =>
+        Response.json(
+          view({
+            theirs: [wish()],
+            ideasMine: [idea({ authorId: ME.id })],
+            mine: [
+              wish({ id: '0b0b0b0b-0000-4000-8000-000000000003', authorId: ME.id, name: '书' }),
+            ],
+            ideasTheirs: [idea({ id: '0b0b0b0b-0000-4000-8000-000000000004', name: '花' })],
+          }),
+        ),
+      [`POST /api/wishes/${wish().id}/given`]: given,
+      'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+    });
+    renderAt('/wishes', routes);
+    const theirs = await screen.findByRole('region', { name: 'bo 想要的' });
+    const giving = screen.getByRole('region', { name: '我想送 bo 的' });
+    expect(within(giving).getByRole('button', { name: '送出了' })).toBeDefined();
+    expect(within(giving).getByRole('button', { name: '编辑' })).toBeDefined();
+    fireEvent.click(within(theirs).getByRole('button', { name: '送出了' }));
+    await waitFor(() => expect(given).toHaveBeenCalled());
+    openTab(screen.getByRole('tab', { name: '给我' }));
+    for (const name of ['我想要的', 'bo 想送我的']) {
+      const list = screen.getByRole('region', { name });
+      expect(within(list).getByRole('button', { name: '收到了' })).toBeDefined();
+      expect(within(list).queryByRole('button', { name: '送出了' })).toBeNull();
+    }
+  });
+
+  it('[adr:gift-ideas#4] records a gift off the lists, either way, from the wall', async () => {
+    const recorded = vi.fn((init: RequestInit | undefined) => {
+      void init;
+      return Response.json({ gift: gift() });
+    });
+    stub({
+      'GET /api/wishes': () => Response.json(view()),
+      'POST /api/gifts/record': recorded,
+      'GET /api/space/unread': () => Response.json({ features: { wishes: 0 } }),
+      ...anniversaries(),
+    });
+    renderAt('/wishes', routes);
+    openTab(await screen.findByRole('tab', { name: /礼物墙/ }));
+    fireEvent.click(screen.getByRole('button', { name: '记一份礼物' }));
+    const dialog = screen.getByRole('dialog', { name: '记一份礼物' });
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'bo 送给我' }));
+    fireEvent.change(within(dialog).getByLabelText('名称'), { target: { value: '手套' } });
+    fireEvent.change(within(dialog).getByLabelText('场合'), { target: { value: 'meeting' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '记下' }));
+    await waitFor(() => expect(recorded).toHaveBeenCalled());
+    expect(JSON.parse(recorded.mock.calls[0]![0]!.body as string)).toMatchObject({
+      direction: 'received',
+      name: '手套',
+      link: null,
+      date: null,
+      occasion: 'meeting',
+      anniversaryId: null,
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

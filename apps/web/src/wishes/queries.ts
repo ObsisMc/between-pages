@@ -5,7 +5,7 @@ import { callApi } from '../api/client.ts';
 import { refusalText, spaceUnreadKey } from '../space-common/index.ts';
 
 // Wishes and gifts state (wishes-and-gifts ADR) in TanStack Query: one answer holds both
-// lists, the caller's own preparations, the gift wall and deletion notes. While a link is
+// wish lists, both lists of gift ideas (gift-ideas), the gift wall and deletion notes. While a link is
 // still being read it is fetched again soon, so the preview appears without a reload.
 
 export const wishesKey = ['wishes'] as const;
@@ -14,7 +14,7 @@ export type Wish = WishesView['mine'][number];
 export type Gift = WishesView['wall'][number];
 
 const pendingPreview = (view: WishesView) =>
-  [...view.mine, ...view.theirs, ...view.preparing, ...view.wall].some(
+  [...view.mine, ...view.theirs, ...view.ideasMine, ...view.ideasTheirs, ...view.wall].some(
     (r) => r.preview?.state === 'pending',
   );
 

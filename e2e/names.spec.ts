@@ -63,7 +63,7 @@ test('[adr:display-name#3] a new name shows at once for oneself and after a relo
   await b.goto(`/days/${today}`);
   await expect(b.getByLabel('作者').first()).toContainText('小雨');
   await b.goto('/wishes');
-  await expect(b.getByRole('tab', { name: /小雨 的心愿/ })).toBeVisible();
+  await expect(b.getByRole('tab', { name: /给 小雨/ })).toBeVisible();
   await b.goto('/anniversaries');
   await expect(b.locator('li.anniversary')).toContainText('小雨 的生日');
 });

@@ -80,6 +80,7 @@ test('[adr:partner-local-dates#1] [adr:partner-local-dates#5] [adr:home-annivers
 
   // A gift from A that B received is dated on B's side, filed under B's birthday.
   await b.goto('/wishes');
+  await b.getByRole('tab', { name: '给我' }).click();
   await b.getByRole('button', { name: '许个愿' }).click();
   await b.getByRole('dialog').getByLabel('名称').fill('围巾');
   await b.getByRole('dialog').getByRole('button', { name: '许个愿' }).click();
