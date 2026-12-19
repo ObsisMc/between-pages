@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import confetti from 'canvas-confetti';
 import { burstFrom, celebrate } from './index.ts';
 
-// jsdom has no canvas to draw on, so the library is replaced by a spy: what matters here is
-// whether and from where confetti is asked for, not how it falls.
-vi.mock('canvas-confetti', () => ({ default: vi.fn(() => null) }));
+// jsdom has no canvas to draw on, so the library's cannon is replaced by a spy: what matters
+// here is whether and from where confetti is asked for, not how it falls.
+const confetti = vi.hoisted(() => vi.fn<(options?: { origin?: object }) => null>(() => null));
+vi.mock('canvas-confetti', () => ({ default: { create: () => confetti } }));
 
 const reduceMotion = (on: boolean) =>
   vi.stubGlobal('matchMedia', (query: string) => ({
