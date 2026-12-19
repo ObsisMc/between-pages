@@ -60,6 +60,7 @@ test('[adr:space-records#9] [adr:gift-ideas#4] a wish is new for the partner, th
   await expect(b).toHaveURL(/\/spaces\/[0-9a-f-]{36}$/);
 
   await a.goto('/wishes');
+  await a.getByRole('tab', { name: '给我' }).click();
   await a.getByRole('button', { name: '许个愿' }).click();
   const form = a.getByRole('dialog', { name: '许个愿' });
   await form.getByLabel('名称').fill('灰色围巾');
@@ -67,8 +68,8 @@ test('[adr:space-records#9] [adr:gift-ideas#4] a wish is new for the partner, th
   await form.getByRole('button', { name: '4 颗心' }).click();
   await form.getByRole('button', { name: '许个愿' }).click();
   // Sent: the dialog closes on the caller's own list.
-  await expect(a.getByRole('tab', { name: '我的心愿', selected: true })).toBeVisible();
-  await expect(a.getByText('灰色围巾')).toBeVisible();
+  await expect(a.getByRole('dialog')).toHaveCount(0);
+  await expect(a.getByRole('region', { name: '我想要的' }).getByText('灰色围巾')).toBeVisible();
 
   // [adr:space-records#9] B's entry lights, the wish is new, and seeing it puts the dot out.
   await b.goto('/');
@@ -86,7 +87,7 @@ test('[adr:space-records#9] [adr:gift-ideas#4] a wish is new for the partner, th
 
   // A receives the wish: it leaves A's list for the wall as a gift from B.
   await a.reload();
-  await a.getByRole('tab', { name: '我的心愿' }).click();
+  await a.getByRole('tab', { name: '给我' }).click();
   await a
     .locator('li.wish', { hasText: '灰色围巾' })
     .getByRole('button', { name: '收到了' })

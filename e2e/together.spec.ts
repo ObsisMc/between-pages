@@ -153,6 +153,7 @@ for (const viewport of VIEWPORTS) {
     await a.goto('/wishes');
     await expect(a.getByRole('heading', { level: 1, name: '心愿与礼物' })).toBeVisible();
     expect(await outside(a), 'the tabs').toEqual([]);
+    await a.getByRole('tab', { name: '给我' }).click();
     await a.getByRole('button', { name: '许个愿' }).click();
     const form = a.getByRole('dialog', { name: '许个愿' });
     await form.getByLabel('名称').fill('c'.repeat(100));

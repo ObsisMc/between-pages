@@ -47,11 +47,12 @@ test('[adr:wish-threads#1] [adr:wish-threads#4] [adr:wish-threads#6] B asks unde
   const { a, b } = await bound(browser, browserName, 'th');
 
   await a.goto('/wishes');
+  await a.getByRole('tab', { name: '给我' }).click();
   await a.getByRole('button', { name: '许个愿' }).click();
   const form = a.getByRole('dialog', { name: '许个愿' });
   await form.getByLabel('名称').fill('灰色围巾');
   await form.getByRole('button', { name: '许个愿' }).click();
-  await expect(a.getByRole('tab', { name: '我的心愿', selected: true })).toBeVisible();
+  await expect(a.getByRole('dialog')).toHaveCount(0);
 
   // B asks under A's wish: the thread is made as it opens.
   await b.goto('/wishes');
@@ -64,7 +65,7 @@ test('[adr:wish-threads#1] [adr:wish-threads#4] [adr:wish-threads#6] B asks unde
 
   // A sees "新留言" on the wish, opens it, and answers below in their own color.
   await a.reload();
-  await a.getByRole('tab', { name: /我的心愿/ }).click();
+  await a.getByRole('tab', { name: /给我/ }).click();
   const mine = a.locator('li.wish', { hasText: '灰色围巾' });
   await expect(mine.getByRole('button', { name: /留言/ })).toContainText('新留言');
   await shoot(a, '2-a-sees-new');
