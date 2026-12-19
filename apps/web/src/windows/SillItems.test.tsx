@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import confetti from 'canvas-confetti';
 import { PairedWindows, type SillItem, type WindowSide } from './index.ts';
 
 // The sill items in the windows (home-anniversary-countdown D8, D10): each a named button
 // over hidden art, what a tap does, that no tap reaches the network, and reduced motion.
 // jsdom has no canvas, so the confetti library is a spy: whether a tap throws confetti is
 // what matters here, not how it falls.
-vi.mock('canvas-confetti', () => ({ default: vi.fn(() => null) }));
+const confetti = vi.hoisted(() => vi.fn<(options?: { origin?: object }) => null>(() => null));
+vi.mock('canvas-confetti', () => ({ default: { create: () => confetti } }));
 
 const ALL: SillItem[] = [
   'gift',
