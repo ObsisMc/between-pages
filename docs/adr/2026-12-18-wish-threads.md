@@ -4,7 +4,7 @@
 - 日期：2026-12-18
 - 决策者：Ray
 - 范围：领域
-- 关联：依赖 wishes-and-gifts；依赖 space-records；依赖 shared-pages；依赖 diary-collaboration-kernel；依赖 markdown-formatting；依赖 google-copy-beyond-diaries；依赖 email-reminders；取代 wishes-and-gifts 的D5 中礼物墙每份礼物显示的内容；取代 shared-pages 的D6、D7 中文档只有日记与页面两种的部分；取代 google-copy-beyond-diaries 的D1、D4 中心愿单与礼物墙 Doc 的内容
+- 关联：依赖 wishes-and-gifts；依赖 space-records；依赖 shared-pages；依赖 diary-collaboration-kernel；依赖 markdown-formatting；依赖 google-copy-beyond-diaries；依赖 email-reminders；取代 wishes-and-gifts 的D5 中礼物墙每份礼物显示的内容；取代 shared-pages 的D6、D7 中文档只有日记与页面两种的部分；取代 google-copy-beyond-diaries 的D1、D4 中心愿单与礼物墙 Doc 的内容；D1、D3、D6、D7 中准备中礼物的部分与不变量 5被 gift-ideas 取代；D6、不变量 4 与 7 中留言随礼物墙上的礼物删除的部分被 gift-ideas 取代
 
 心愿单上的每条心愿下面有一块留言区，两个人都能写：想确认款式、尺码时在这里问，许愿的人在同一处回答。留言区就是日记和共享页面用的协同内核，每个字的作者不可变，每人只能改、删自己写的字，按作者显示颜色，支持 Markdown、对方光标与"TA 正在写"。心愿收到后（送的人揭晓，或许愿的人点"收到了"），留言跟着这份礼物进礼物墙，只读、默认折起，作为"当时的问答"。对方写了新留言时，这条心愿标"新留言"，入口圆点与邮件提醒照常；展开留言就算读过。留言进两人各自 Drive 里的心愿单与礼物墙 Doc。
 
